@@ -4,6 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#090d1a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Pong Plus">
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
     <title>Pong Plus — Play</title>
     <link rel="stylesheet" href="assets/css/game.css">
 </head>
@@ -26,6 +32,20 @@
                     <span class="hud-rally-inline">RALLY <strong id="hud-rally-value">0</strong></span>
                 </div>
                 <div class="hud-actions">
+                    <button type="button" class="icon-btn" id="fullscreen-btn" title="Fullscreen (F)" aria-label="Enter fullscreen">
+                        <svg id="fs-enter-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+                            <path d="M16 3h3a2 2 0 0 1 2 2v3"/>
+                            <path d="M8 21H5a2 2 0 0 1-2-2v-3"/>
+                            <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+                        </svg>
+                        <svg id="fs-exit-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                            <path d="M4 14h6v6"/>
+                            <path d="M20 10h-6V4"/>
+                            <path d="M14 10l7-7"/>
+                            <path d="M3 21l7-7"/>
+                        </svg>
+                    </button>
                     <button type="button" class="icon-btn" id="pause-btn" title="Pause (P / Esc)" aria-label="Pause game">⏸</button>
                     <button type="button" class="icon-btn" id="mute-btn" title="Mute / Unmute (M)" aria-label="Toggle sound">🔊</button>
                     <button type="button" class="icon-btn" id="settings-btn" title="Settings" aria-label="Open settings">⚙</button>
@@ -94,7 +114,7 @@
             <span class="hint-dot">•</span>
             <span id="right-hint">Right: <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>←</kbd> Fire</span>
             <span class="hint-dot">•</span>
-            <span><kbd>P</kbd> Pause · <kbd>R</kbd> Restart · <kbd>M</kbd> Mute</span>
+            <span><kbd>P</kbd> Pause · <kbd>R</kbd> Restart · <kbd>M</kbd> Mute · <kbd>F</kbd> Fullscreen</span>
         </footer>
     </main>
 

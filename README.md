@@ -17,7 +17,7 @@ Welcome to **Pong Plus**, a polished take on classic Pong featuring a live custo
 - **Mobile / Touch (Landscape required)**:
   - **1P vs Bot**: Hold & slide anywhere on the left half of the screen to move; tap the compact `🔥` button in the bottom-right corner when full.
   - **2P Local**: Each player controls their entire half of the screen simultaneously, with their compact `🔥` button in their own bottom corner.
-- **Shortcuts**: `P` or `Esc` to pause · `R` to restart · `M` to mute
+- **Shortcuts**: `P` or `Esc` to pause · `R` to restart · `M` to mute · `F` to toggle fullscreen
 
 ## How to Play
 

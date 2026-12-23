@@ -1,0 +1,19 @@
+{
+  "name": "Pong Plus",
+  "short_name": "Pong Plus",
+  "description": "Arcade Pong with Invisible Ball mode, Fire Shot ability, Bot opponent, and mobile touch controls.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#090d1a",
+  "theme_color": "#090d1a",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

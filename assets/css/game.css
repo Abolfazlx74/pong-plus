@@ -187,6 +187,15 @@ body.light-bg .mode-badge.is-invisible {
     opacity: 0.58;
 }
 
+.icon-btn.is-active {
+    border-color: rgba(56, 189, 248, 0.72);
+    color: #7dd3fc;
+}
+
+.icon-btn svg[hidden] {
+    display: none;
+}
+
 /* Arena Canvas Frame */
 .arena-frame {
     position: relative;

@@ -32,6 +32,9 @@
     const rallyCounterEl = document.getElementById("rally-counter");
     const hudRallyValueEl = document.getElementById("hud-rally-value");
 
+    const fullscreenBtn = document.getElementById("fullscreen-btn");
+    const fsEnterIcon = document.getElementById("fs-enter-icon");
+    const fsExitIcon = document.getElementById("fs-exit-icon");
     const pauseBtn = document.getElementById("pause-btn");
     const muteBtn = document.getElementById("mute-btn");
     const settingsBtn = document.getElementById("settings-btn");
@@ -255,6 +258,55 @@
         if (canvas.width !== targetW || canvas.height !== targetH) {
             canvas.width = targetW;
             canvas.height = targetH;
+        }
+    }
+
+    function getFullscreenElement() {
+        return document.fullscreenElement || document.webkitFullscreenElement || null;
+    }
+
+    function updateFullscreenUI() {
+        const isFs = Boolean(getFullscreenElement());
+        if (fullscreenBtn) {
+            fullscreenBtn.classList.toggle("is-active", isFs);
+            fullscreenBtn.title = isFs ? "Exit Fullscreen (F)" : "Fullscreen (F)";
+            fullscreenBtn.setAttribute("aria-label", isFs ? "Exit fullscreen" : "Enter fullscreen");
+        }
+        if (fsEnterIcon) fsEnterIcon.hidden = isFs;
+        if (fsExitIcon) fsExitIcon.hidden = !isFs;
+    }
+
+    function tryLockLandscape() {
+        if (window.screen && screen.orientation && typeof screen.orientation.lock === "function") {
+            screen.orientation.lock("landscape").catch(() => {});
+        }
+    }
+
+    async function toggleFullscreen() {
+        const root = document.documentElement;
+        const req = root.requestFullscreen || root.webkitRequestFullscreen;
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+
+        if (!req) {
+            // iOS Safari fallback: Fullscreen API is unavailable on normal web pages
+            showBanner("FULLSCREEN", "Share → Add to Home Screen", 2.6);
+            return;
+        }
+
+        try {
+            if (getFullscreenElement()) {
+                if (exit) await exit.call(document);
+            } else {
+                const promise = root.requestFullscreen
+                    ? root.requestFullscreen({ navigationUI: "hide" }).catch(() => req.call(root))
+                    : req.call(root);
+                await promise;
+                tryLockLandscape();
+            }
+        } catch (_) {
+            showBanner("FULLSCREEN", "Share → Add to Home Screen", 2.4);
+        } finally {
+            updateFullscreenUI();
         }
     }
 
@@ -1017,6 +1069,8 @@
             togglePause();
         } else if (e.code === "KeyR") {
             restartGame();
+        } else if (e.code === "KeyF") {
+            toggleFullscreen();
         } else if (e.code === "KeyM") {
             SoundFX.setEnabled(!SoundFX.isEnabled());
             updateMuteIcon();
@@ -1122,6 +1176,16 @@
         }
     });
 
+    document.addEventListener("fullscreenchange", updateFullscreenUI);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenUI);
+
+    if (fullscreenBtn) {
+        fullscreenBtn.addEventListener("click", () => {
+            SoundFX.unlock();
+            toggleFullscreen();
+        });
+    }
+
     pauseBtn.addEventListener("click", () => {
         SoundFX.unlock();
         togglePause();
@@ -1142,6 +1206,7 @@
 
     // Boot
     initThemeAndHUD();
+    updateFullscreenUI();
     restartGame();
     requestAnimationFrame(gameLoop);
 })();
