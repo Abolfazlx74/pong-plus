@@ -2,13 +2,17 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#090d1a">
     <title>Pong Plus — Play</title>
     <link rel="stylesheet" href="assets/css/game.css">
 </head>
 <body>
+    <!-- Full-screen left/right touch capture surface for mobile landscape -->
+    <div class="touch-surface" id="touch-surface" aria-hidden="true"></div>
+
     <main class="game-shell">
-        <!-- Top Scoreboard HUD -->
+        <!-- Top Scoreboard HUD (becomes compact floating strip on mobile landscape) -->
         <header class="hud-bar">
             <div class="score-card left">
                 <span class="player-label" id="left-player-label">LEFT</span>
@@ -19,6 +23,7 @@
                 <div class="match-badges">
                     <span class="mode-badge" id="game-mode-badge">NORMAL</span>
                     <span class="target-badge" id="points-limit-badge">FIRST TO 10</span>
+                    <span class="hud-rally-inline">RALLY <strong id="hud-rally-value">0</strong></span>
                 </div>
                 <div class="hud-actions">
                     <button type="button" class="icon-btn" id="pause-btn" title="Pause (P / Esc)" aria-label="Pause game">⏸</button>
@@ -42,10 +47,13 @@
             </div>
         </div>
 
-        <!-- Fire Ability Charge Frames -->
+        <!-- Fire Ability Charge Frames (desktop bars; compact corner buttons on mobile landscape) -->
         <section class="abilities-bar" id="abilities-bar" aria-label="Fire ability meters">
             <button type="button" class="ability-frame left" id="left-ability-frame" title="Activate Fire Shot (D)">
-                <div class="ability-icon fire-ability">🔥</div>
+                <div class="ability-ring">
+                    <div class="ability-icon fire-ability">🔥</div>
+                    <span class="ring-label" id="left-ring-label">0%</span>
+                </div>
                 <div class="ability-body">
                     <div class="ability-top-row">
                         <span class="ability-name">FIRE SHOT</span>
@@ -74,11 +82,14 @@
                         <div class="charge-fill" id="right-ability-fill"></div>
                     </div>
                 </div>
-                <div class="ability-icon fire-ability">🔥</div>
+                <div class="ability-ring">
+                    <div class="ability-icon fire-ability">🔥</div>
+                    <span class="ring-label" id="right-ring-label">0%</span>
+                </div>
             </button>
         </section>
 
-        <footer class="quick-hint" id="quick-hint">
+        <footer class="quick-hint desktop-hint" id="quick-hint">
             <span>Left: <kbd>W</kbd>/<kbd>S</kbd> · <kbd>D</kbd> Fire</span>
             <span class="hint-dot">•</span>
             <span id="right-hint">Right: <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>←</kbd> Fire</span>
@@ -86,6 +97,16 @@
             <span><kbd>P</kbd> Pause · <kbd>R</kbd> Restart · <kbd>M</kbd> Mute</span>
         </footer>
     </main>
+
+    <!-- Portrait Rotate Gate (shown on mobile portrait so gameplay runs in landscape) -->
+    <div class="rotate-overlay" id="rotate-overlay" role="dialog" aria-modal="true" aria-labelledby="rotate-title">
+        <div class="rotate-box">
+            <div class="phone-icon" aria-hidden="true"></div>
+            <h2 id="rotate-title">Rotate Your Device</h2>
+            <p class="rotate-sub">Pong Plus plays in landscape mode for full-screen controls.</p>
+            <button type="button" class="modal-btn" id="rotate-menu-btn">← Back to Settings</button>
+        </div>
+    </div>
 
     <!-- Pause Overlay -->
     <div class="overlay" id="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">

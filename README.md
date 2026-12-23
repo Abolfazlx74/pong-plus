@@ -14,6 +14,9 @@ Welcome to **Pong Plus**, a polished take on classic Pong featuring a live custo
 
 - **Left Player**: `W` / `S` to move · `D` to arm Fire Shot
 - **Right Player**: `↑` / `↓` to move · `←` to arm Fire Shot
+- **Mobile / Touch (Landscape required)**:
+  - **1P vs Bot**: Hold & slide anywhere on the left half of the screen to move; tap the compact `🔥` button in the bottom-right corner when full.
+  - **2P Local**: Each player controls their entire half of the screen simultaneously, with their compact `🔥` button in their own bottom corner.
 - **Shortcuts**: `P` or `Esc` to pause · `R` to restart · `M` to mute
 
 ## How to Play

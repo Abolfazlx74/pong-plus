@@ -695,7 +695,45 @@ input[type="range"]:disabled {
     }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
+    body {
+        padding: 14px 12px max(22px, env(safe-area-inset-bottom));
+        align-items: flex-start;
+    }
+
+    .brand-header {
+        margin-bottom: 14px;
+    }
+
+    .subtitle {
+        font-size: 0.86rem;
+    }
+
+    .card {
+        padding: 16px;
+        border-radius: 16px;
+    }
+
+    .preview-stage {
+        padding: 12px 12px 10px;
+    }
+
+    select,
+    input[type="number"] {
+        min-height: 42px;
+        font-size: 16px;
+    }
+
+    .btn {
+        min-height: 48px;
+    }
+
+    .color-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 520px) {
     .light-grid,
     .controls-legend,
     .toggle-grid,
@@ -704,6 +742,27 @@ input[type="range"]:disabled {
     }
 
     .actions-row {
-        flex-direction: column;
+        flex-direction: column-reverse;
+    }
+
+    .btn-secondary,
+    .btn-primary {
+        width: 100%;
+        flex: none;
+    }
+
+    .preview-ability-strip {
+        gap: 8px;
+    }
+
+    .mini-ability {
+        padding: 4px 6px;
+        gap: 6px;
+    }
+}
+
+@media (max-width: 360px) {
+    .color-grid {
+        grid-template-columns: 1fr;
     }
 }

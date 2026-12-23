@@ -15,6 +15,7 @@
 
     // DOM references
     const body = document.body;
+    const touchSurface = document.getElementById("touch-surface");
     const canvas = document.getElementById("pong-canvas");
     const ctx = canvas.getContext("2d");
     const arenaFrame = document.getElementById("arena-frame");
@@ -29,6 +30,7 @@
     const modeBadgeEl = document.getElementById("game-mode-badge");
     const limitBadgeEl = document.getElementById("points-limit-badge");
     const rallyCounterEl = document.getElementById("rally-counter");
+    const hudRallyValueEl = document.getElementById("hud-rally-value");
 
     const pauseBtn = document.getElementById("pause-btn");
     const muteBtn = document.getElementById("mute-btn");
@@ -38,11 +40,14 @@
     const leftAbilityFrame = document.getElementById("left-ability-frame");
     const leftAbilityFill = document.getElementById("left-ability-fill");
     const leftAbilityStatus = document.getElementById("left-ability-status");
+    const leftRingLabel = document.getElementById("left-ring-label");
     const rightAbilityFrame = document.getElementById("right-ability-frame");
     const rightAbilityFill = document.getElementById("right-ability-fill");
     const rightAbilityStatus = document.getElementById("right-ability-status");
+    const rightRingLabel = document.getElementById("right-ring-label");
     const rightAbilityKey = document.getElementById("right-ability-key");
     const rightHintEl = document.getElementById("right-hint");
+    const rotateMenuBtn = document.getElementById("rotate-menu-btn");
 
     const pauseOverlay = document.getElementById("pause-overlay");
     const resumeBtn = document.getElementById("resume-btn");
@@ -154,6 +159,13 @@
     // Input state using e.code so CapsLock/Shift and opposing key releases work cleanly
     const pressedKeys = new Set();
 
+    // Multi-touch / pointer tracking (left half = left player, right half = right player in 2P)
+    const activePointers = new Map(); // pointerId -> { side: "left" | "right", targetY: number }
+
+    // Rotate-to-landscape guard on portrait phones
+    const rotateMediaQuery = window.matchMedia("(max-width: 820px) and (orientation: portrait), (pointer: coarse) and (orientation: portrait)");
+    let isRotateBlocked = rotateMediaQuery.matches;
+
     // Game state
     let leftScore = 0;
     let rightScore = 0;
@@ -218,6 +230,9 @@
         modeBadgeEl.textContent = isInvisibleMode ? "INVISIBLE BALL" : "NORMAL";
         modeBadgeEl.classList.toggle("is-invisible", isInvisibleMode);
         limitBadgeEl.textContent = `FIRST TO ${settings.pointsLimit}`;
+
+        body.classList.toggle("is-bot-mode", isBotMode);
+        body.classList.toggle("is-2p-mode", !isBotMode);
 
         leftLabelEl.textContent = "LEFT";
         rightLabelEl.textContent = isBotMode ? `BOT (${settings.botDifficulty.toUpperCase()})` : "RIGHT";
@@ -351,34 +366,44 @@
     }
 
     function updateRallyUI() {
-        rallyCounterEl.textContent = String(currentRally);
+        const text = String(currentRally);
+        rallyCounterEl.textContent = text;
+        if (hudRallyValueEl) hudRallyValueEl.textContent = text;
     }
 
-    function updateAbilityUIFor(paddle, frameEl, fillEl, statusEl) {
+    function updateAbilityUIFor(paddle, frameEl, fillEl, statusEl, ringLabelEl) {
         const pct = Math.round(Math.min(1, paddle.abilityCharge) * 100);
         fillEl.style.width = `${pct}%`;
+        frameEl.style.setProperty("--charge", `${pct}%`);
 
-        frameEl.classList.toggle("is-ready", settings.abilityEnabled && paddle.abilityCharge >= 1 && !paddle.abilityArmed);
-        frameEl.classList.toggle("is-armed", settings.abilityEnabled && paddle.abilityArmed);
+        const isReady = settings.abilityEnabled && paddle.abilityCharge >= 1 && !paddle.abilityArmed;
+        const isArmed = settings.abilityEnabled && paddle.abilityArmed;
+
+        frameEl.classList.toggle("is-ready", isReady);
+        frameEl.classList.toggle("is-armed", isArmed);
 
         if (!settings.abilityEnabled) {
             statusEl.textContent = "OFF";
-        } else if (paddle.abilityArmed) {
+            if (ringLabelEl) ringLabelEl.textContent = "OFF";
+        } else if (isArmed) {
             statusEl.textContent = "ARMED!";
-        } else if (paddle.abilityCharge >= 1) {
+            if (ringLabelEl) ringLabelEl.textContent = "ARM";
+        } else if (isReady) {
             statusEl.textContent = "READY";
+            if (ringLabelEl) ringLabelEl.textContent = "RDY";
         } else {
             statusEl.textContent = `${pct}%`;
+            if (ringLabelEl) ringLabelEl.textContent = `${pct}%`;
         }
     }
 
     function updateAbilitiesUI() {
-        updateAbilityUIFor(leftPaddle, leftAbilityFrame, leftAbilityFill, leftAbilityStatus);
-        updateAbilityUIFor(rightPaddle, rightAbilityFrame, rightAbilityFill, rightAbilityStatus);
+        updateAbilityUIFor(leftPaddle, leftAbilityFrame, leftAbilityFill, leftAbilityStatus, leftRingLabel);
+        updateAbilityUIFor(rightPaddle, rightAbilityFrame, rightAbilityFill, rightAbilityStatus, rightRingLabel);
     }
 
     function tryArmFireAbility(paddle) {
-        if (!settings.abilityEnabled || isPaused || isGameOver) return false;
+        if (!settings.abilityEnabled || isPaused || isGameOver || isRotateBlocked) return false;
         if (paddle.abilityCharge < 1 || paddle.abilityArmed) return false;
         paddle.abilityArmed = true;
         SoundFX.fireArm();
@@ -520,7 +545,43 @@
         window.location.href = "index.html";
     }
 
+    function findPointerTarget(side) {
+        let target = null;
+        activePointers.forEach((entry) => {
+            if (entry.side === side) target = entry.targetY;
+        });
+        return target;
+    }
+
+    function steerToward(paddle, targetY) {
+        const diff = targetY - paddle.y;
+        const deadZone = 2.5;
+        if (Math.abs(diff) <= deadZone) {
+            paddle.vy = 0;
+        } else {
+            const maxTouchSpeed = paddleMoveSpeed * 1.65;
+            paddle.vy = Math.sign(diff) * Math.min(maxTouchSpeed, Math.abs(diff) * 15);
+        }
+    }
+
+    function clampPaddleY(y) {
+        return Math.max(0, Math.min(ARENA.height - ARENA.paddleHeight, y));
+    }
+
+    function mapClientYToPaddleY(clientY) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.height) return leftPaddle.y;
+        const ratio = (clientY - rect.top) / rect.height;
+        return clampPaddleY(ratio * ARENA.height - ARENA.paddleHeight / 2);
+    }
+
     function updateLeftPaddleInput() {
+        const pointerTarget = findPointerTarget("left");
+        if (pointerTarget !== null) {
+            steerToward(leftPaddle, pointerTarget);
+            return;
+        }
+
         const up = pressedKeys.has("KeyW");
         const down = pressedKeys.has("KeyS");
         if (up && !down) leftPaddle.vy = -paddleMoveSpeed;
@@ -530,6 +591,12 @@
 
     function updateRightPaddleInput(dt) {
         if (!isBotMode) {
+            const pointerTarget = findPointerTarget("right");
+            if (pointerTarget !== null) {
+                steerToward(rightPaddle, pointerTarget);
+                return;
+            }
+
             const up = pressedKeys.has("ArrowUp");
             const down = pressedKeys.has("ArrowDown");
             if (up && !down) rightPaddle.vy = -paddleMoveSpeed;
@@ -758,6 +825,8 @@
 
     function update(dt) {
         elapsedTime += dt;
+        if (isRotateBlocked) return;
+
         updateEffects(dt);
 
         if (isPaused || isGameOver) return;
@@ -889,6 +958,16 @@
 
         S.drawArenaBackground(ctx, settings);
 
+        // Subtle outer edge highlight when holding touch/drag on a side
+        if (findPointerTarget("left") !== null) {
+            ctx.fillStyle = "rgba(56, 189, 248, 0.34)";
+            ctx.fillRect(0, 0, 5, ARENA.height);
+        }
+        if (!isBotMode && findPointerTarget("right") !== null) {
+            ctx.fillStyle = "rgba(251, 146, 60, 0.34)";
+            ctx.fillRect(ARENA.width - 5, 0, 5, ARENA.height);
+        }
+
         // Draw Invisible Ball radial glow zones around both paddles
         if (isInvisibleMode) {
             const breathe = 1 + Math.sin(elapsedTime * 2.4) * 0.025;
@@ -952,17 +1031,92 @@
         pressedKeys.delete(e.code);
     });
 
+    function syncRotateState() {
+        isRotateBlocked = rotateMediaQuery.matches;
+        if (isRotateBlocked) {
+            activePointers.clear();
+            pressedKeys.clear();
+        }
+        lastTime = performance.now();
+    }
+
+    if (rotateMediaQuery.addEventListener) {
+        rotateMediaQuery.addEventListener("change", syncRotateState);
+    } else if (rotateMediaQuery.addListener) {
+        rotateMediaQuery.addListener(syncRotateState);
+    }
+    window.addEventListener("orientationchange", syncRotateState);
+    window.addEventListener("resize", syncRotateState);
+
     window.addEventListener("blur", () => {
         pressedKeys.clear();
+        activePointers.clear();
     });
 
-    leftAbilityFrame.addEventListener("click", () => {
+    // Whole-screen left/right half multi-touch dragging
+    function handlePlayPointerDown(e) {
+        if (isRotateBlocked || isPaused || isGameOver) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+
+        const isLeftHalf = e.clientX < window.innerWidth / 2;
+        if (isBotMode && !isLeftHalf) return; // Right side reserved for Fire button in 1P vs Bot
+
+        SoundFX.unlock();
+        e.preventDefault();
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch (_) {}
+
+        activePointers.set(e.pointerId, {
+            side: isLeftHalf ? "left" : "right",
+            targetY: mapClientYToPaddleY(e.clientY)
+        });
+    }
+
+    function handlePlayPointerMove(e) {
+        const entry = activePointers.get(e.pointerId);
+        if (!entry) return;
+        e.preventDefault();
+        entry.targetY = mapClientYToPaddleY(e.clientY);
+    }
+
+    function handlePlayPointerUp(e) {
+        activePointers.delete(e.pointerId);
+    }
+
+    [touchSurface, canvas].forEach((surface) => {
+        surface.addEventListener("pointerdown", handlePlayPointerDown);
+        surface.addEventListener("pointermove", handlePlayPointerMove);
+        surface.addEventListener("pointerup", handlePlayPointerUp);
+        surface.addEventListener("pointercancel", handlePlayPointerUp);
+        surface.addEventListener("lostpointercapture", handlePlayPointerUp);
+    });
+
+    // Instant zero-delay Fire activation on pointerdown (doesn't interrupt paddle drag!)
+    leftAbilityFrame.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.preventDefault();
         SoundFX.unlock();
         tryArmFireAbility(leftPaddle);
     });
 
-    rightAbilityFrame.addEventListener("click", () => {
-        if (!isBotMode) {
+    leftAbilityFrame.addEventListener("click", (e) => {
+        if (e.detail === 0) {
+            SoundFX.unlock();
+            tryArmFireAbility(leftPaddle);
+        }
+    });
+
+    rightAbilityFrame.addEventListener("pointerdown", (e) => {
+        if (isBotMode) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.preventDefault();
+        SoundFX.unlock();
+        tryArmFireAbility(rightPaddle);
+    });
+
+    rightAbilityFrame.addEventListener("click", (e) => {
+        if (!isBotMode && e.detail === 0) {
             SoundFX.unlock();
             tryArmFireAbility(rightPaddle);
         }
@@ -979,6 +1133,7 @@
     });
 
     settingsBtn.addEventListener("click", backToMenu);
+    if (rotateMenuBtn) rotateMenuBtn.addEventListener("click", backToMenu);
     resumeBtn.addEventListener("click", togglePause);
     pauseRestartBtn.addEventListener("click", restartGame);
     pauseMenuBtn.addEventListener("click", backToMenu);
