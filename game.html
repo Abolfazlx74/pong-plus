@@ -3,36 +3,128 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pong Game</title>
+    <title>Pong Plus — Play</title>
     <link rel="stylesheet" href="assets/css/game.css">
 </head>
 <body>
-    <div class="players-scores-container">
-        <div class="navigate-settings"><h1>⚙️</h1></div>
-        <h2>Left Player Score: <span id="left-player-score"></span></h2>
-        <h2>Right Player Score: <span id="right-player-score"></span></h2>
-    </div>
-    <!-- hasn't implemented -->
-    <!-- <div class="abilities-container"> 
-        <div class="left-player-abilities">
-            <div class="ability-icon fire-ability">🔥</div>
-            <div class="ability-icon move-ability">↕️</div>
-        </div>
-        <div class="right-player-abilities">
-
-        </div>
-    </div> -->
-    <div class="game-over-container">
-        <div class="game-over-box">
-            <div id="winner">
-                <span id="player-name"></span> player won!
+    <main class="game-shell">
+        <!-- Top Scoreboard HUD -->
+        <header class="hud-bar">
+            <div class="score-card left">
+                <span class="player-label" id="left-player-label">LEFT</span>
+                <span class="score-value" id="left-player-score">0</span>
             </div>
-            <button class="redirect" onclick="restartGame()">⟳ restart</button>
-            <button class="redirect" onclick="backToMenu()">← menu</button>
+
+            <div class="hud-center">
+                <div class="match-badges">
+                    <span class="mode-badge" id="game-mode-badge">NORMAL</span>
+                    <span class="target-badge" id="points-limit-badge">FIRST TO 10</span>
+                </div>
+                <div class="hud-actions">
+                    <button type="button" class="icon-btn" id="pause-btn" title="Pause (P / Esc)" aria-label="Pause game">⏸</button>
+                    <button type="button" class="icon-btn" id="mute-btn" title="Mute / Unmute (M)" aria-label="Toggle sound">🔊</button>
+                    <button type="button" class="icon-btn" id="settings-btn" title="Settings" aria-label="Open settings">⚙</button>
+                </div>
+            </div>
+
+            <div class="score-card right">
+                <span class="score-value" id="right-player-score">0</span>
+                <span class="player-label" id="right-player-label">RIGHT</span>
+            </div>
+        </header>
+
+        <!-- Arena Canvas -->
+        <div class="arena-frame" id="arena-frame">
+            <canvas id="pong-canvas"></canvas>
+            <div class="arena-banner" id="arena-banner" aria-live="polite">
+                <span class="banner-title" id="banner-title"></span>
+                <span class="banner-sub" id="banner-sub"></span>
+            </div>
+        </div>
+
+        <!-- Fire Ability Charge Frames -->
+        <section class="abilities-bar" id="abilities-bar" aria-label="Fire ability meters">
+            <button type="button" class="ability-frame left" id="left-ability-frame" title="Activate Fire Shot (D)">
+                <div class="ability-icon fire-ability">🔥</div>
+                <div class="ability-body">
+                    <div class="ability-top-row">
+                        <span class="ability-name">FIRE SHOT</span>
+                        <span class="ability-status" id="left-ability-status">0%</span>
+                    </div>
+                    <div class="charge-track">
+                        <div class="charge-fill" id="left-ability-fill"></div>
+                    </div>
+                </div>
+                <kbd class="ability-key">D</kbd>
+            </button>
+
+            <div class="rally-pill">
+                <span class="rally-label">RALLY</span>
+                <span class="rally-value" id="rally-counter">0</span>
+            </div>
+
+            <button type="button" class="ability-frame right" id="right-ability-frame" title="Activate Fire Shot (Left Arrow)">
+                <kbd class="ability-key" id="right-ability-key">←</kbd>
+                <div class="ability-body">
+                    <div class="ability-top-row">
+                        <span class="ability-status" id="right-ability-status">0%</span>
+                        <span class="ability-name">FIRE SHOT</span>
+                    </div>
+                    <div class="charge-track reverse">
+                        <div class="charge-fill" id="right-ability-fill"></div>
+                    </div>
+                </div>
+                <div class="ability-icon fire-ability">🔥</div>
+            </button>
+        </section>
+
+        <footer class="quick-hint" id="quick-hint">
+            <span>Left: <kbd>W</kbd>/<kbd>S</kbd> · <kbd>D</kbd> Fire</span>
+            <span class="hint-dot">•</span>
+            <span id="right-hint">Right: <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>←</kbd> Fire</span>
+            <span class="hint-dot">•</span>
+            <span><kbd>P</kbd> Pause · <kbd>R</kbd> Restart · <kbd>M</kbd> Mute</span>
+        </footer>
+    </main>
+
+    <!-- Pause Overlay -->
+    <div class="overlay" id="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="modal-box">
+            <div class="modal-icon">⏸</div>
+            <h2 id="pause-title">Game Paused</h2>
+            <p class="modal-sub">Take a breather — ready when you are.</p>
+            <div class="modal-actions">
+                <button type="button" class="modal-btn primary" id="resume-btn">▶ Resume</button>
+                <button type="button" class="modal-btn" id="pause-restart-btn">⟳ Restart</button>
+                <button type="button" class="modal-btn" id="pause-menu-btn">← Menu</button>
+            </div>
         </div>
     </div>
-    <canvas id="pong-canvas">
-    </canvas>
+
+    <!-- Game Over Overlay -->
+    <div class="overlay" id="game-over-overlay" role="dialog" aria-modal="true" aria-labelledby="winner-title">
+        <div class="modal-box game-over-box">
+            <div class="modal-icon trophy">🏆</div>
+            <h2 id="winner-title"><span id="player-name">Left</span> Wins!</h2>
+            <div class="final-score" id="final-score">10 — 6</div>
+            <div class="stats-row">
+                <div class="stat-chip">
+                    <span class="stat-value" id="stat-rally">0</span>
+                    <span class="stat-label">Best Rally</span>
+                </div>
+                <div class="stat-chip">
+                    <span class="stat-value" id="stat-fires">0</span>
+                    <span class="stat-label">Fire Shots</span>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="modal-btn primary" id="restart-btn">⟳ Play Again</button>
+                <button type="button" class="modal-btn" id="menu-btn">← Settings</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="assets/js/shared.js"></script>
     <script src="assets/js/game.js"></script>
 </body>
 </html>

@@ -3,59 +3,225 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Game Settings</title>
+    <title>Pong Plus — Settings</title>
     <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-    <div class="container">
-        <div class="preview-container">
-            <div>
-                <h3 id="preview-text">Game Preview</h3>
-                <canvas id="preview-canvas"></canvas>
-            </div>
+    <div class="ambient-glow ambient-glow-1"></div>
+    <div class="ambient-glow ambient-glow-2"></div>
+
+    <main class="app-shell">
+        <header class="brand-header">
+            <div class="brand-badge">ARCADE EDITION</div>
+            <h1>PONG <span class="accent">PLUS</span></h1>
+            <p class="subtitle">Customize your arena, master the invisible ball, and unleash the Fire Shot.</p>
+        </header>
+
+        <div class="dashboard">
+            <!-- Left: Live Preview Stage -->
+            <section class="card preview-panel">
+                <div class="preview-header">
+                    <h2 id="preview-text">Live Preview</h2>
+                    <span id="mode-pill" class="mode-pill">Normal</span>
+                </div>
+
+                <div class="preview-stage" id="preview-stage">
+                    <div class="preview-stage-top">
+                        <span id="preview-label-left" class="stage-label">LEFT</span>
+                        <span id="preview-score" class="stage-score">03 — 02</span>
+                        <span id="preview-label-right" class="stage-label">RIGHT</span>
+                    </div>
+                    <canvas id="preview-canvas"></canvas>
+                    <div class="preview-ability-strip" id="preview-ability-strip">
+                        <div class="mini-ability">
+                            <span class="mini-fire">🔥</span>
+                            <div class="mini-bar"><div class="mini-bar-fill" id="preview-bar-left"></div></div>
+                            <kbd>D</kbd>
+                        </div>
+                        <div class="mini-ability reverse">
+                            <span class="mini-fire">🔥</span>
+                            <div class="mini-bar"><div class="mini-bar-fill" id="preview-bar-right"></div></div>
+                            <kbd id="preview-key-right">←</kbd>
+                        </div>
+                    </div>
+                    <p id="preview-hint" class="preview-hint">Real-time simulation of your current settings</p>
+                </div>
+
+                <div class="controls-legend">
+                    <div class="legend-group">
+                        <span class="legend-title">Left Player</span>
+                        <div class="key-row"><kbd>W</kbd><kbd>S</kbd> Move <span class="sep">·</span> <kbd>D</kbd> Fire</div>
+                    </div>
+                    <div class="legend-group">
+                        <span class="legend-title" id="legend-right-title">Right Player</span>
+                        <div class="key-row" id="legend-right-keys"><kbd>↑</kbd><kbd>↓</kbd> Move <span class="sep">·</span> <kbd>←</kbd> Fire</div>
+                    </div>
+                    <div class="legend-group">
+                        <span class="legend-title">Shortcuts</span>
+                        <div class="key-row"><kbd>P</kbd> Pause <span class="sep">·</span> <kbd>R</kbd> Restart <span class="sep">·</span> <kbd>M</kbd> Mute</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right: Settings Controls -->
+            <section class="card settings-panel">
+                <div class="settings-section">
+                    <h3 class="section-title">Appearance</h3>
+                    <div class="color-grid">
+                        <label class="color-field" for="bg-color">
+                            <span class="field-label">Page Background</span>
+                            <div class="color-control">
+                                <input type="color" id="bg-color" value="#0b1020">
+                                <span class="hex-value" id="bg-color-hex">#0b1020</span>
+                            </div>
+                        </label>
+
+                        <label class="color-field" for="game-color">
+                            <span class="field-label">Arena Surface</span>
+                            <div class="color-control">
+                                <input type="color" id="game-color" value="#111827">
+                                <span class="hex-value" id="game-color-hex">#111827</span>
+                            </div>
+                        </label>
+
+                        <label class="color-field" for="paddle-color">
+                            <span class="field-label">Paddles</span>
+                            <div class="color-control">
+                                <input type="color" id="paddle-color" value="#f8fafc">
+                                <span class="hex-value" id="paddle-color-hex">#f8fafc</span>
+                            </div>
+                        </label>
+
+                        <label class="color-field" id="ball-color-field" for="ball-color">
+                            <span class="field-label">Ball <em id="ball-auto-tag" class="auto-tag">Auto-hidden</em></span>
+                            <div class="color-control">
+                                <input type="color" id="ball-color" value="#38bdf8">
+                                <span class="hex-value" id="ball-color-hex">#38bdf8</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h3 class="section-title">Gameplay</h3>
+                    <div class="field-grid-2">
+                        <label class="control-field" for="game-mode">
+                            <span class="field-label">Game Mode</span>
+                            <select id="game-mode">
+                                <option value="normal">Normal</option>
+                                <option value="invisibleBall">Invisible Ball</option>
+                            </select>
+                        </label>
+
+                        <label class="control-field" for="players-mode">
+                            <span class="field-label">Players</span>
+                            <select id="players-mode">
+                                <option value="2p">2 Players (Local)</option>
+                                <option value="bot">1 Player vs Bot</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div class="field-grid-2" id="bot-difficulty-row">
+                        <label class="control-field full-span" for="bot-difficulty">
+                            <span class="field-label">Bot Difficulty</span>
+                            <select id="bot-difficulty">
+                                <option value="easy">Easy</option>
+                                <option value="medium" selected>Medium</option>
+                                <option value="hard">Hard</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div class="field-grid-2">
+                        <div class="control-field">
+                            <div class="label-row">
+                                <label class="field-label" for="game-speed">Game Speed</label>
+                                <span class="value-badge" id="game-speed-value">1.0×</span>
+                            </div>
+                            <input type="range" id="game-speed" min="0.4" max="2.5" step="0.1" value="1">
+                        </div>
+
+                        <label class="control-field" for="points-limit">
+                            <span class="field-label">Points to Win</span>
+                            <input type="number" id="points-limit" min="1" max="99" step="1" value="10">
+                        </label>
+                    </div>
+
+                    <div class="toggle-grid">
+                        <label class="toggle-row" for="ability-enabled">
+                            <span class="toggle-text">
+                                <span class="toggle-title">🔥 Fire Shot Ability</span>
+                                <span class="toggle-desc">Boosts speed for 1 hit</span>
+                            </span>
+                            <input type="checkbox" id="ability-enabled" checked>
+                            <span class="switch"></span>
+                        </label>
+
+                        <label class="toggle-row" for="sound-enabled">
+                            <span class="toggle-text">
+                                <span class="toggle-title">🔊 Sound Effects</span>
+                                <span class="toggle-desc">Hits, fire &amp; win SFX</span>
+                            </span>
+                            <input type="checkbox" id="sound-enabled" checked>
+                            <span class="switch"></span>
+                        </label>
+                    </div>
+
+                    <div class="control-field" id="ability-cooldown-row">
+                        <div class="label-row">
+                            <label class="field-label" for="ability-cooldown">Fire Charge Time</label>
+                            <span class="value-badge" id="ability-cooldown-value">8s</span>
+                        </div>
+                        <input type="range" id="ability-cooldown" min="3" max="20" step="1" value="8">
+                    </div>
+                </div>
+
+                <div class="settings-section light-settings" id="more-settings">
+                    <div class="section-header-row">
+                        <h3 class="section-title">Invisible Ball Lighting</h3>
+                        <span class="section-pill" id="light-status-pill">Invisible mode only</span>
+                    </div>
+
+                    <div class="light-grid">
+                        <label class="color-field" for="light-color">
+                            <span class="field-label">Light Color</span>
+                            <div class="color-control">
+                                <input type="color" id="light-color" value="#22c55e">
+                                <span class="hex-value" id="light-color-hex">#22c55e</span>
+                            </div>
+                        </label>
+
+                        <div class="control-field">
+                            <div class="label-row">
+                                <label class="field-label" for="light-zone">Light Zone</label>
+                                <span class="value-badge" id="light-zone-value">1.0×</span>
+                            </div>
+                            <input type="range" id="light-zone" min="0.4" max="2.2" step="0.1" value="1">
+                        </div>
+
+                        <div class="control-field">
+                            <div class="label-row">
+                                <label class="field-label" for="light-transparency">Light Density</label>
+                                <span class="value-badge" id="light-transparency-value">100%</span>
+                            </div>
+                            <input type="range" id="light-transparency" min="100" max="300" step="5" value="100">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="actions-row">
+                    <button type="button" class="btn btn-secondary" id="reset-settings">Reset Defaults</button>
+                    <button type="button" class="btn btn-primary" id="start-game">
+                        <span>Start Game</span>
+                        <span class="btn-arrow">→</span>
+                    </button>
+                </div>
+            </section>
         </div>
-        <div class="settings-container">
-            <h2>Game Settings</h2>
-            <label for="bg-color">Background Color:</label>
-            <input type="color" id="bg-color" value="#000000">
-            
-            <label for="paddle-color">Paddle Color:</label>
-            <input type="color" id="paddle-color" value="#ffffff">
-            
-            <label for="game-color">Game Background:</label>
-            <input type="color" id="game-color" value="#1f1f1f">
+    </main>
 
-            <label for="ball-color">Ball color:</label>
-            <input type="color" id="ball-color" value="#ffffff">
-
-            <label for="game-speed">Game speed:</label>
-            <input type="number" id="game-speed" min="0.1" step="0.1" value="1">
-
-            <label for="points-limit">Points limit:</label>
-            <input type="number" id="points-limit" min="1" step="1" value="10">
-
-            <button id="start-game" onclick="startGame()">Start Game</button>
-        </div>
-        <div class="settings-container" id="more-settings">
-            <h2>More settings</h2>
-            <label for="game-mode">game mode:</label>
-            <select name="" id="game-mode" onchange="setGameMode()">
-                <option value="normal">Normal</option>
-                <option value="invisibleBall">Invisible ball</option>
-            </select>
-
-            <label for="light-color">Light color:</label>
-            <input type="color" id="light-color" value="#008000">
-
-            <label for="light-zone">Light zone(value):</label>
-            <input type="number" id="light-zone" min=".2" onchange="" step="0.1" value="1">
-
-            <label for="light-zone">Light transparency:</label>
-            <input type="number" id="light-transparency" min="100" max="300" onchange="" step="5" value="100">
-
-        </div>
-    </div>
-
+    <script src="assets/js/shared.js"></script>
     <script src="assets/js/script.js"></script>
 </body>
 </html>
