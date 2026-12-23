@@ -73,7 +73,15 @@
             <!-- Right: Settings Controls -->
             <section class="card settings-panel">
                 <div class="settings-section">
-                    <h3 class="section-title">Appearance</h3>
+                    <div class="section-header-row">
+                        <h3 class="section-title">Appearance</h3>
+                        <div class="preset-row" id="theme-presets" role="group" aria-label="Theme presets">
+                            <button type="button" class="preset-chip" data-preset="cyber"><span class="preset-dot" style="background:#38bdf8"></span>Cyber</button>
+                            <button type="button" class="preset-chip" data-preset="retro"><span class="preset-dot" style="background:#ffffff"></span>Classic</button>
+                            <button type="button" class="preset-chip" data-preset="stealth"><span class="preset-dot" style="background:#34d399"></span>Emerald</button>
+                            <button type="button" class="preset-chip" data-preset="sunset"><span class="preset-dot" style="background:#fb7185"></span>Sunset</button>
+                        </div>
+                    </div>
                     <div class="color-grid">
                         <label class="color-field" for="bg-color">
                             <span class="field-label">Page Background</span>

@@ -29,6 +29,41 @@
         soundEnabled: true
     };
 
+    const THEME_PRESETS = {
+        cyber: {
+            label: "Cyber",
+            bgColor: "#0b1020",
+            gameColor: "#111827",
+            paddleColor: "#f8fafc",
+            ballColor: "#38bdf8",
+            lightColor: "#22c55e"
+        },
+        retro: {
+            label: "Classic",
+            bgColor: "#09090b",
+            gameColor: "#000000",
+            paddleColor: "#ffffff",
+            ballColor: "#ffffff",
+            lightColor: "#38bdf8"
+        },
+        stealth: {
+            label: "Emerald",
+            bgColor: "#04120e",
+            gameColor: "#071a14",
+            paddleColor: "#d1fae5",
+            ballColor: "#34d399",
+            lightColor: "#10b981"
+        },
+        sunset: {
+            label: "Sunset",
+            bgColor: "#1a0b1e",
+            gameColor: "#1f1029",
+            paddleColor: "#fef3c7",
+            ballColor: "#fb7185",
+            lightColor: "#f59e0b"
+        }
+    };
+
     const HEX_REGEX = /^#[0-9a-fA-F]{6}$/;
     const SHORT_HEX_REGEX = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/;
 
@@ -158,6 +193,13 @@
         return `rgba(${r}, ${g}, ${b}, ${alpha})`;
     }
 
+    function makeOffscreenCanvas(width, height) {
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(width));
+        c.height = Math.max(1, Math.round(height));
+        return c;
+    }
+
     function drawRoundedRect(ctx, x, y, width, height, radius) {
         const r = Math.min(radius, width / 2, height / 2);
         ctx.beginPath();
@@ -176,25 +218,32 @@
     function drawArenaBackground(ctx, settings) {
         const { width, height } = ARENA;
         const isDark = getLuminance(settings.gameColor) < 0.45;
+        const isInvisible = settings.gameMode === "invisibleBall";
 
         ctx.fillStyle = settings.gameColor;
         ctx.fillRect(0, 0, width, height);
 
         // Keep Invisible Ball arena flat so the ball truly vanishes outside the light zones
-        if (settings.gameMode !== "invisibleBall") {
+        if (!isInvisible) {
             const vig = ctx.createRadialGradient(
-                width / 2, height / 2, height * 0.25,
+                width / 2, height / 2, height * 0.22,
                 width / 2, height / 2, width * 0.68
             );
-            vig.addColorStop(0, isDark ? "rgba(255, 255, 255, 0.035)" : "rgba(255, 255, 255, 0.08)");
-            vig.addColorStop(1, isDark ? "rgba(0, 0, 0, 0.26)" : "rgba(0, 0, 0, 0.08)");
+            vig.addColorStop(0, isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(255, 255, 255, 0.08)");
+            vig.addColorStop(1, isDark ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.08)");
             ctx.fillStyle = vig;
             ctx.fillRect(0, 0, width, height);
+
+            // Subtle goal-edge accent lines (Left: cyan, Right: warm amber)
+            ctx.fillStyle = isDark ? "rgba(56, 189, 248, 0.16)" : "rgba(14, 165, 233, 0.22)";
+            ctx.fillRect(0, 24, 3, height - 48);
+            ctx.fillStyle = isDark ? "rgba(251, 146, 60, 0.16)" : "rgba(234, 88, 12, 0.22)";
+            ctx.fillRect(width - 3, 24, 3, height - 48);
         }
 
         // Center court markings
         const lineColor = isDark
-            ? (settings.gameMode === "invisibleBall" ? "rgba(255, 255, 255, 0.09)" : "rgba(255, 255, 255, 0.14)")
+            ? (isInvisible ? "rgba(255, 255, 255, 0.09)" : "rgba(255, 255, 255, 0.14)")
             : "rgba(15, 23, 42, 0.16)";
 
         ctx.save();
@@ -219,68 +268,202 @@
         ctx.restore();
     }
 
-    function drawPaddleLightZone(ctx, centerX, centerY, settings, pulseFactor) {
+    // Offscreen cache of the static arena background -> 1 fast drawImage() per frame!
+    function buildArenaCache(settings, pixelWidth, pixelHeight) {
+        const cache = makeOffscreenCanvas(pixelWidth, pixelHeight);
+        const cctx = cache.getContext("2d", { alpha: false });
+        cctx.scale(cache.width / ARENA.width, cache.height / ARENA.height);
+        drawArenaBackground(cctx, settings);
+        return cache;
+    }
+
+    // Pre-rendered radial light sprite for Invisible Ball mode -> 0 per-frame gradient allocations!
+    function buildLightZoneSprite(settings, scale) {
         const zone = clampNumber(settings.lightZone, 0.3, 2.5, 1);
         const transparency = clampInt(settings.lightTransparency, 100, 300, 100);
-        const outerRadius = zone * 165 * (pulseFactor || 1);
-        // Scale inner core safely between 18% and 88% of outerRadius so createRadialGradient never throws
+        const outerRadius = zone * 165;
         const innerRatio = Math.min(0.88, Math.max(0.18, 0.21 * (transparency / 100)));
         const innerRadius = outerRadius * innerRatio;
-        // Boost opacity smoothly alongside transparency slider (0.62 -> 0.88) for clear ball visibility
         const coreAlpha = Math.min(0.9, 0.56 + ((transparency - 100) / 200) * 0.3);
 
-        const gradient = ctx.createRadialGradient(
-            centerX, centerY, innerRadius * 0.55,
-            centerX, centerY, outerRadius
+        // Render at slightly lower resolution (0.75x) because soft radial gradients scale seamlessly on GPU
+        const s = Math.max(0.5, Math.min(1.5, (scale || 1) * 0.75));
+        const pxRadius = Math.max(16, Math.ceil(outerRadius * s));
+        const size = pxRadius * 2;
+        const sprite = makeOffscreenCanvas(size, size);
+        const sctx = sprite.getContext("2d");
+
+        const gradient = sctx.createRadialGradient(
+            pxRadius, pxRadius, innerRadius * 0.55 * s,
+            pxRadius, pxRadius, pxRadius
         );
         gradient.addColorStop(0, rgba(settings.lightColor, coreAlpha));
         gradient.addColorStop(Math.min(0.75, innerRatio + 0.12), rgba(settings.lightColor, coreAlpha * 0.55));
         gradient.addColorStop(1, rgba(settings.lightColor, 0));
 
-        ctx.save();
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.arc(centerX, centerY, outerRadius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        sctx.fillStyle = gradient;
+        sctx.beginPath();
+        sctx.arc(pxRadius, pxRadius, pxRadius, 0, Math.PI * 2);
+        sctx.fill();
+
+        return { canvas: sprite, radius: outerRadius };
     }
 
-    function drawPaddleShape(ctx, x, y, width, height, color, isArmed, timeSec) {
-        ctx.save();
-        if (isArmed) {
-            const pulse = 18 + Math.sin(timeSec * 14) * 6;
-            ctx.shadowColor = "#ff6b1a";
-            ctx.shadowBlur = pulse;
-        } else {
-            ctx.shadowColor = rgba(color, 0.32);
-            ctx.shadowBlur = 10;
+    // Pre-rendered normal & fire-armed paddle sprites -> 0 per-frame shadowBlur!
+    function buildPaddleSprites(paddleColor, scale) {
+        const s = Math.max(0.75, Math.min(2, scale || 1));
+        const pad = 26; // Logical glow margin around paddle
+        const logicalW = ARENA.paddleWidth + pad * 2;
+        const logicalH = ARENA.paddleHeight + pad * 2;
+
+        function renderOne(isArmed) {
+            const c = makeOffscreenCanvas(logicalW * s, logicalH * s);
+            const pctx = c.getContext("2d");
+            pctx.scale(c.width / logicalW, c.height / logicalH);
+
+            // Soft layered glow baked once offscreen (zero runtime cost!)
+            pctx.save();
+            pctx.shadowColor = isArmed ? "#ff6b1a" : rgba(paddleColor, 0.42);
+            pctx.shadowBlur = isArmed ? 20 : 12;
+            drawRoundedRect(pctx, pad, pad, ARENA.paddleWidth, ARENA.paddleHeight, ARENA.paddleRadius);
+            pctx.fillStyle = paddleColor;
+            pctx.fill();
+            pctx.restore();
+
+            if (isArmed) {
+                const fireGrad = pctx.createLinearGradient(pad, pad, pad, pad + ARENA.paddleHeight);
+                fireGrad.addColorStop(0, "rgba(254, 240, 138, 0.96)");
+                fireGrad.addColorStop(0.5, "rgba(255, 107, 26, 0.96)");
+                fireGrad.addColorStop(1, "rgba(239, 68, 68, 0.95)");
+                drawRoundedRect(pctx, pad, pad, ARENA.paddleWidth, ARENA.paddleHeight, ARENA.paddleRadius);
+                pctx.strokeStyle = fireGrad;
+                pctx.lineWidth = 3;
+                pctx.stroke();
+            }
+
+            // Crisp specular edge highlight
+            pctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+            drawRoundedRect(
+                pctx,
+                pad + 2.5,
+                pad + 6,
+                Math.max(2, ARENA.paddleWidth * 0.26),
+                ARENA.paddleHeight - 12,
+                2
+            );
+            pctx.fill();
+
+            return c;
         }
 
-        drawRoundedRect(ctx, x, y, width, height, ARENA.paddleRadius);
-        ctx.fillStyle = color;
-        ctx.fill();
+        return {
+            normal: renderOne(false),
+            armed: renderOne(true),
+            pad,
+            logicalW,
+            logicalH
+        };
+    }
 
-        if (isArmed) {
-            const fireGrad = ctx.createLinearGradient(x, y, x, y + height);
-            fireGrad.addColorStop(0, "rgba(255, 224, 102, 0.88)");
-            fireGrad.addColorStop(0.5, "rgba(255, 107, 26, 0.92)");
-            fireGrad.addColorStop(1, "rgba(239, 68, 68, 0.88)");
-            ctx.strokeStyle = fireGrad;
-            ctx.lineWidth = 3;
-            ctx.stroke();
+    // Pre-rendered normal & fire ball sprites -> 0 per-frame shadowBlur & gradients!
+    function buildBallSprites(ballColor, isInvisible, gameColor, scale) {
+        const s = Math.max(0.75, Math.min(2, scale || 1));
+        const r = ARENA.ballRadius;
+        const pad = 22;
+        const logicalSize = (r + pad) * 2;
+        const center = r + pad;
+
+        function renderNormal() {
+            const c = makeOffscreenCanvas(logicalSize * s, logicalSize * s);
+            const bctx = c.getContext("2d");
+            bctx.scale(c.width / logicalSize, c.height / logicalSize);
+
+            const fillColor = isInvisible ? gameColor : ballColor;
+            if (!isInvisible) {
+                const halo = bctx.createRadialGradient(center, center, r * 0.4, center, center, r + 15);
+                halo.addColorStop(0, rgba(fillColor, 0.52));
+                halo.addColorStop(0.45, rgba(fillColor, 0.2));
+                halo.addColorStop(1, rgba(fillColor, 0));
+                bctx.fillStyle = halo;
+                bctx.beginPath();
+                bctx.arc(center, center, r + 15, 0, Math.PI * 2);
+                bctx.fill();
+            }
+
+            bctx.fillStyle = fillColor;
+            bctx.beginPath();
+            bctx.arc(center, center, r, 0, Math.PI * 2);
+            bctx.fill();
+
+            if (!isInvisible) {
+                // Crisp subtle specular dot for polish
+                bctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+                bctx.beginPath();
+                bctx.arc(center - r * 0.28, center - r * 0.28, r * 0.3, 0, Math.PI * 2);
+                bctx.fill();
+            }
+            return c;
         }
 
-        // Subtle inner highlight strip for depth
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.25)";
-        drawRoundedRect(ctx, x + 2.5, y + 6, Math.max(2, width * 0.26), height - 12, 2);
-        ctx.fill();
-        ctx.restore();
+        function renderFire() {
+            const c = makeOffscreenCanvas(logicalSize * s, logicalSize * s);
+            const bctx = c.getContext("2d");
+            bctx.scale(c.width / logicalSize, c.height / logicalSize);
+
+            if (isInvisible) {
+                bctx.fillStyle = gameColor;
+                bctx.beginPath();
+                bctx.arc(center, center, r, 0, Math.PI * 2);
+                bctx.fill();
+                bctx.strokeStyle = rgba(gameColor, 0.9);
+                bctx.lineWidth = 1.5;
+                bctx.stroke();
+                return c;
+            }
+
+            const halo = bctx.createRadialGradient(center, center, r * 0.4, center, center, r + 20);
+            halo.addColorStop(0, "rgba(255, 107, 26, 0.85)");
+            halo.addColorStop(0.45, "rgba(239, 68, 68, 0.35)");
+            halo.addColorStop(1, "rgba(239, 68, 68, 0)");
+            bctx.fillStyle = halo;
+            bctx.beginPath();
+            bctx.arc(center, center, r + 20, 0, Math.PI * 2);
+            bctx.fill();
+
+            const core = bctx.createRadialGradient(center, center, 1, center, center, r * 1.15);
+            core.addColorStop(0, "#fef9c3");
+            core.addColorStop(0.55, "#fb923c");
+            core.addColorStop(1, "#dc2626");
+            bctx.fillStyle = core;
+            bctx.beginPath();
+            bctx.arc(center, center, r * 1.12, 0, Math.PI * 2);
+            bctx.fill();
+
+            return c;
+        }
+
+        return {
+            normal: renderNormal(),
+            fire: renderFire(),
+            halfSize: center,
+            logicalSize
+        };
+    }
+
+    function precomputeTrailColors(hex, steps, maxAlpha) {
+        const { r, g, b } = hexToRgb(hex);
+        const list = new Array(steps);
+        for (let i = 0; i < steps; i++) {
+            const t = (i + 1) / steps;
+            list[i] = `rgba(${r}, ${g}, ${b}, ${(t * maxAlpha).toFixed(3)})`;
+        }
+        return list;
     }
 
     global.PongShared = {
         ARENA,
         PONG_DEFAULTS,
+        THEME_PRESETS,
         normalizeHex,
         clampNumber,
         clampInt,
@@ -293,7 +476,10 @@
         rgba,
         drawRoundedRect,
         drawArenaBackground,
-        drawPaddleLightZone,
-        drawPaddleShape
+        buildArenaCache,
+        buildLightZoneSprite,
+        buildPaddleSprites,
+        buildBallSprites,
+        precomputeTrailColors
     };
 })(window);

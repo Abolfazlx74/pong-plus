@@ -18,10 +18,13 @@
     <div class="touch-surface" id="touch-surface" aria-hidden="true"></div>
 
     <main class="game-shell">
-        <!-- Top Scoreboard HUD (becomes compact floating strip on mobile landscape) -->
+        <!-- Top Scoreboard HUD (sleek compact floating strip on mobile landscape) -->
         <header class="hud-bar">
             <div class="score-card left">
-                <span class="player-label" id="left-player-label">LEFT</span>
+                <span class="player-tag">
+                    <span class="team-dot left" aria-hidden="true"></span>
+                    <span class="player-label" id="left-player-label">LEFT</span>
+                </span>
                 <span class="score-value" id="left-player-score">0</span>
             </div>
 
@@ -33,28 +36,55 @@
                 </div>
                 <div class="hud-actions">
                     <button type="button" class="icon-btn" id="fullscreen-btn" title="Fullscreen (F)" aria-label="Enter fullscreen">
-                        <svg id="fs-enter-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg id="fs-enter-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
                             <path d="M16 3h3a2 2 0 0 1 2 2v3"/>
                             <path d="M8 21H5a2 2 0 0 1-2-2v-3"/>
                             <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
                         </svg>
-                        <svg id="fs-exit-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                        <svg id="fs-exit-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
                             <path d="M4 14h6v6"/>
                             <path d="M20 10h-6V4"/>
                             <path d="M14 10l7-7"/>
                             <path d="M3 21l7-7"/>
                         </svg>
                     </button>
-                    <button type="button" class="icon-btn" id="pause-btn" title="Pause (P / Esc)" aria-label="Pause game">⏸</button>
-                    <button type="button" class="icon-btn" id="mute-btn" title="Mute / Unmute (M)" aria-label="Toggle sound">🔊</button>
-                    <button type="button" class="icon-btn" id="settings-btn" title="Settings" aria-label="Open settings">⚙</button>
+                    <button type="button" class="icon-btn" id="pause-btn" title="Pause (P / Esc)" aria-label="Pause game">
+                        <svg id="pause-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <rect x="6" y="4" width="4" height="16" rx="1.2"/>
+                            <rect x="14" y="4" width="4" height="16" rx="1.2"/>
+                        </svg>
+                        <svg id="play-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+                            <path d="M7 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2A1 1 0 0 1 7 19.2V4.8z"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="icon-btn" id="mute-btn" title="Mute / Unmute (M)" aria-label="Mute sound">
+                        <svg id="sound-on-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+                            <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+                            <path d="M18.8 5.8a9 9 0 0 1 0 12.4"/>
+                        </svg>
+                        <svg id="sound-off-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+                            <line x1="22" y1="9" x2="16" y2="15"/>
+                            <line x1="16" y1="9" x2="22" y2="15"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="icon-btn" id="settings-btn" title="Settings" aria-label="Open settings">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="3"/>
+                            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                        </svg>
+                    </button>
                 </div>
             </div>
 
             <div class="score-card right">
                 <span class="score-value" id="right-player-score">0</span>
-                <span class="player-label" id="right-player-label">RIGHT</span>
+                <span class="player-tag">
+                    <span class="player-label" id="right-player-label">RIGHT</span>
+                    <span class="team-dot right" aria-hidden="true"></span>
+                </span>
             </div>
         </header>
 
@@ -67,10 +97,20 @@
             </div>
         </div>
 
-        <!-- Fire Ability Charge Frames (desktop bars; compact corner buttons on mobile landscape) -->
+        <!-- Fire Ability Charge Frames (desktop bars; compact corner SVG-ring buttons on mobile landscape) -->
         <section class="abilities-bar" id="abilities-bar" aria-label="Fire ability meters">
             <button type="button" class="ability-frame left" id="left-ability-frame" title="Activate Fire Shot (D)">
                 <div class="ability-ring">
+                    <svg class="ring-svg" viewBox="0 0 60 60" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="fire-grad-left" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#f97316"/>
+                                <stop offset="100%" stop-color="#facc15"/>
+                            </linearGradient>
+                        </defs>
+                        <circle class="ring-track" cx="30" cy="30" r="26"/>
+                        <circle class="ring-progress" id="left-ring-progress" cx="30" cy="30" r="26" stroke="url(#fire-grad-left)"/>
+                    </svg>
                     <div class="ability-icon fire-ability">🔥</div>
                     <span class="ring-label" id="left-ring-label">0%</span>
                 </div>
@@ -103,6 +143,16 @@
                     </div>
                 </div>
                 <div class="ability-ring">
+                    <svg class="ring-svg" viewBox="0 0 60 60" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="fire-grad-right" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#f97316"/>
+                                <stop offset="100%" stop-color="#facc15"/>
+                            </linearGradient>
+                        </defs>
+                        <circle class="ring-track" cx="30" cy="30" r="26"/>
+                        <circle class="ring-progress" id="right-ring-progress" cx="30" cy="30" r="26" stroke="url(#fire-grad-right)"/>
+                    </svg>
                     <div class="ability-icon fire-ability">🔥</div>
                     <span class="ring-label" id="right-ring-label">0%</span>
                 </div>

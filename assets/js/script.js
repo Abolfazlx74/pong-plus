@@ -2,7 +2,10 @@
     "use strict";
 
     const S = window.PongShared;
-    const { ARENA, PONG_DEFAULTS } = S;
+    const { ARENA, PONG_DEFAULTS, THEME_PRESETS } = S;
+
+    const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    const MAX_TRAIL = 12;
 
     const bgColorInput = document.getElementById("bg-color");
     const gameColorInput = document.getElementById("game-color");
@@ -41,6 +44,7 @@
     const previewBarRight = document.getElementById("preview-bar-right");
     const legendRightTitle = document.getElementById("legend-right-title");
     const legendRightKeys = document.getElementById("legend-right-keys");
+    const presetButtons = document.querySelectorAll(".preset-chip");
 
     const startBtn = document.getElementById("start-game");
     const resetBtn = document.getElementById("reset-settings");
@@ -54,21 +58,61 @@
     };
 
     const previewCanvas = document.getElementById("preview-canvas");
-    const ctx = previewCanvas.getContext("2d");
+    const ctx = previewCanvas.getContext("2d", { alpha: false }) || previewCanvas.getContext("2d");
 
     // Preserve the real ball color separately so Invisible Ball mode never overwrites it
     let state = S.loadSettings();
 
-    // HiDPI crisp preview canvas backed by virtual ARENA coordinates
+    // Cached offscreen sprites & background for zero-blur 60fps preview
+    let bgCache = null;
+    let lightSprite = null;
+    let paddleSprites = null;
+    let ballSprites = null;
+    let trailColors = [];
+    let scaleX = 1;
+    let scaleY = 1;
+    let isPreviewVisible = true;
+    let rafId = 0;
+
+    function rebuildPreviewSprites() {
+        const s = Math.max(scaleX, scaleY);
+        const isInvisible = state.gameMode === "invisibleBall";
+        bgCache = S.buildArenaCache(state, previewCanvas.width, previewCanvas.height);
+        paddleSprites = S.buildPaddleSprites(state.paddleColor, s);
+        ballSprites = S.buildBallSprites(state.ballColor, isInvisible, state.gameColor, s);
+        lightSprite = isInvisible ? S.buildLightZoneSprite(state, s) : null;
+        trailColors = S.precomputeTrailColors(state.ballColor, MAX_TRAIL, 0.28);
+    }
+
+    // Resize ONLY on init / window resize (never inside the per-frame rAF loop!)
     function resizePreviewCanvas() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const maxDpr = isCoarsePointer ? 1.5 : 2;
+        const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
         const rect = previewCanvas.getBoundingClientRect();
-        const targetW = Math.max(320, Math.round(rect.width * dpr));
+        const cssW = rect.width > 10 ? rect.width : 480;
+        const targetW = Math.max(320, Math.min(960, Math.round(cssW * dpr)));
         const targetH = Math.round(targetW * (ARENA.height / ARENA.width));
-        if (previewCanvas.width !== targetW || previewCanvas.height !== targetH) {
+        if (previewCanvas.width !== targetW || previewCanvas.height !== targetH || !bgCache) {
             previewCanvas.width = targetW;
             previewCanvas.height = targetH;
+            scaleX = previewCanvas.width / ARENA.width;
+            scaleY = previewCanvas.height / ARENA.height;
+            rebuildPreviewSprites();
         }
+    }
+
+    function syncPresetHighlight() {
+        presetButtons.forEach((btn) => {
+            const preset = THEME_PRESETS[btn.dataset.preset];
+            const matches = Boolean(
+                preset &&
+                state.bgColor === preset.bgColor &&
+                state.gameColor === preset.gameColor &&
+                state.paddleColor === preset.paddleColor &&
+                state.ballColor === preset.ballColor
+            );
+            btn.classList.toggle("is-active", matches);
+        });
     }
 
     function applyStateToControls() {
@@ -87,10 +131,10 @@
         lightColorInput.value = state.lightColor;
         lightZoneInput.value = state.lightZone;
         lightTransparencyInput.value = state.lightTransparency;
-        syncDerivedUI();
+        syncDerivedUI(true);
     }
 
-    function syncDerivedUI() {
+    function syncDerivedUI(rebuildSprites) {
         const isInvisible = state.gameMode === "invisibleBall";
         const isBot = state.playersMode === "bot";
 
@@ -129,7 +173,6 @@
             ? `AI (${state.botDifficulty}) <span class="sep">·</span> Auto Fire`
             : `<kbd>↑</kbd><kbd>↓</kbd> Move <span class="sep">·</span> <kbd>←</kbd> Fire`;
 
-        // Outer preview stage mirrors the real page background with readable contrast text
         previewStage.style.backgroundColor = state.bgColor;
         previewStage.style.color = S.getContrastTextColor(state.bgColor);
         const arenaBorder = S.getLuminance(state.bgColor) > 0.5
@@ -140,9 +183,22 @@
         previewHint.textContent = isInvisible
             ? "Invisible mode active — ball disappears outside each paddle's light zone"
             : "Live simulation — tweak colors, speed, mode, or lighting to preview instantly";
+
+        syncPresetHighlight();
+        if (rebuildSprites && bgCache) {
+            rebuildPreviewSprites();
+        }
     }
 
-    // Animated mini-game preview state (virtual ARENA coordinates)
+    // Zero-allocation ring buffer for preview ball trail
+    const trailBuf = new Array(MAX_TRAIL);
+    for (let i = 0; i < MAX_TRAIL; i++) {
+        trailBuf[i] = { x: ARENA.width * 0.5, y: ARENA.height * 0.5 };
+    }
+    let trailHead = 0;
+    let trailCount = 0;
+
+    // Animated mini-game preview state
     const sim = {
         ballX: ARENA.width * 0.5,
         ballY: ARENA.height * 0.5,
@@ -150,7 +206,6 @@
         vy: 145,
         leftY: ARENA.height / 2 - ARENA.paddleHeight / 2,
         rightY: ARENA.height / 2 - ARENA.paddleHeight / 2,
-        trail: [],
         time: 0,
         leftCharge: 0.35,
         rightCharge: 0.72
@@ -163,7 +218,6 @@
         sim.ballX += sim.vx * speedMult * dt;
         sim.ballY += sim.vy * speedMult * dt;
 
-        // Top / bottom wall bounce
         if (sim.ballY - ARENA.ballRadius < 0) {
             sim.ballY = ARENA.ballRadius;
             sim.vy = Math.abs(sim.vy);
@@ -172,7 +226,6 @@
             sim.vy = -Math.abs(sim.vy);
         }
 
-        // Smooth AI paddles tracking the ball
         const leftTarget = sim.ballY - ARENA.paddleHeight / 2 + Math.sin(sim.time * 1.4) * 18;
         const rightTarget = sim.ballY - ARENA.paddleHeight / 2 + Math.cos(sim.time * 1.1) * 18;
         const paddleTrack = Math.min(1, dt * 6.5);
@@ -195,129 +248,179 @@
             sim.vy += Math.cos(sim.time * 2.7) * 35;
         }
 
-        // Keep vertical speed lively but bounded
         if (Math.abs(sim.vy) > 210) sim.vy = Math.sign(sim.vy) * 210;
         if (Math.abs(sim.vy) < 75) sim.vy = (sim.vy >= 0 ? 1 : -1) * 75;
 
-        sim.trail.push({ x: sim.ballX, y: sim.ballY });
-        if (sim.trail.length > 14) sim.trail.shift();
+        const slot = trailBuf[trailHead];
+        slot.x = sim.ballX;
+        slot.y = sim.ballY;
+        trailHead = (trailHead + 1) % MAX_TRAIL;
+        if (trailCount < MAX_TRAIL) trailCount++;
 
-        // Animate mini charge bars so users understand the charging fire ability immediately
-        const fillRate = dt / Math.max(2.5, state.abilityCooldown * 0.55);
-        sim.leftCharge = (sim.leftCharge + fillRate) % 1.2;
-        sim.rightCharge = (sim.rightCharge + fillRate * 0.88) % 1.2;
-        previewBarLeft.style.width = `${Math.min(100, sim.leftCharge * 100)}%`;
-        previewBarRight.style.width = `${Math.min(100, sim.rightCharge * 100)}%`;
+        if (state.abilityEnabled) {
+            const fillRate = dt / Math.max(2.5, state.abilityCooldown * 0.55);
+            sim.leftCharge = (sim.leftCharge + fillRate) % 1.2;
+            sim.rightCharge = (sim.rightCharge + fillRate * 0.88) % 1.2;
+            previewBarLeft.style.transform = `scaleX(${Math.min(1, sim.leftCharge).toFixed(3)})`;
+            previewBarRight.style.transform = `scaleX(${Math.min(1, sim.rightCharge).toFixed(3)})`;
+        }
     }
 
     function renderPreview() {
-        resizePreviewCanvas();
-        const scaleX = previewCanvas.width / ARENA.width;
-        const scaleY = previewCanvas.height / ARENA.height;
+        if (!bgCache) resizePreviewCanvas();
 
-        ctx.save();
-        ctx.scale(scaleX, scaleY);
-
-        S.drawArenaBackground(ctx, state);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(bgCache, 0, 0);
+        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
         const leftX = ARENA.paddleMargin;
         const rightX = ARENA.width - ARENA.paddleMargin - ARENA.paddleWidth;
+        const isInvisible = state.gameMode === "invisibleBall";
 
-        // Render exact paddle radial glow in Invisible Ball mode
-        if (state.gameMode === "invisibleBall") {
-            const breathe = 1 + Math.sin(sim.time * 2.4) * 0.025;
-            S.drawPaddleLightZone(ctx, leftX + ARENA.paddleWidth / 2, sim.leftY + ARENA.paddleHeight / 2, state, breathe);
-            S.drawPaddleLightZone(ctx, rightX + ARENA.paddleWidth / 2, sim.rightY + ARENA.paddleHeight / 2, state, breathe);
+        if (isInvisible && lightSprite) {
+            const breathe = 1 + Math.sin(sim.time * 2.4) * 0.022;
+            const r = lightSprite.radius * breathe;
+            const d = r * 2;
+            ctx.drawImage(lightSprite.canvas, leftX + ARENA.paddleWidth / 2 - r, sim.leftY + ARENA.paddleHeight / 2 - r, d, d);
+            ctx.drawImage(lightSprite.canvas, rightX + ARENA.paddleWidth / 2 - r, sim.rightY + ARENA.paddleHeight / 2 - r, d, d);
         }
 
-        // Draw ball trail (normal mode only, matching real game rules)
-        const isInvisible = state.gameMode === "invisibleBall";
-        const previewBallColor = isInvisible ? state.gameColor : state.ballColor;
-
-        if (!isInvisible) {
-            for (let i = 0; i < sim.trail.length; i++) {
-                const pt = sim.trail[i];
-                const t = (i + 1) / sim.trail.length;
-                ctx.fillStyle = S.rgba(previewBallColor, t * 0.28);
+        if (!isInvisible && trailCount > 0) {
+            const start = (trailHead - trailCount + MAX_TRAIL) % MAX_TRAIL;
+            for (let i = 0; i < trailCount; i++) {
+                const pt = trailBuf[(start + i) % MAX_TRAIL];
+                const t = (i + 1) / trailCount;
+                ctx.fillStyle = trailColors[Math.min(MAX_TRAIL - 1, Math.floor(t * (MAX_TRAIL - 1)))];
                 ctx.beginPath();
                 ctx.arc(pt.x, pt.y, ARENA.ballRadius * (0.45 + t * 0.45), 0, Math.PI * 2);
                 ctx.fill();
             }
         }
 
-        // Draw paddles
-        const previewLeftArmed = state.abilityEnabled && sim.leftCharge > 0.96;
-        const previewRightArmed = state.abilityEnabled && sim.rightCharge > 0.96;
-        S.drawPaddleShape(ctx, leftX, sim.leftY, ARENA.paddleWidth, ARENA.paddleHeight, state.paddleColor, previewLeftArmed, sim.time);
-        S.drawPaddleShape(ctx, rightX, sim.rightY, ARENA.paddleWidth, ARENA.paddleHeight, state.paddleColor, previewRightArmed, sim.time);
+        const leftArmed = state.abilityEnabled && sim.leftCharge > 0.96;
+        const rightArmed = state.abilityEnabled && sim.rightCharge > 0.96;
+        ctx.drawImage(
+            leftArmed ? paddleSprites.armed : paddleSprites.normal,
+            leftX - paddleSprites.pad,
+            sim.leftY - paddleSprites.pad,
+            paddleSprites.logicalW,
+            paddleSprites.logicalH
+        );
+        ctx.drawImage(
+            rightArmed ? paddleSprites.armed : paddleSprites.normal,
+            rightX - paddleSprites.pad,
+            sim.rightY - paddleSprites.pad,
+            paddleSprites.logicalW,
+            paddleSprites.logicalH
+        );
 
-        // Draw ball (in Invisible Ball mode, it matches arena color so it shows up as a silhouette inside light zones!)
-        ctx.save();
-        if (!isInvisible) {
-            ctx.shadowColor = S.rgba(previewBallColor, 0.7);
-            ctx.shadowBlur = 14;
-        }
-        ctx.fillStyle = previewBallColor;
-        ctx.beginPath();
-        ctx.arc(sim.ballX, sim.ballY, ARENA.ballRadius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        ctx.restore();
+        ctx.drawImage(
+            ballSprites.normal,
+            sim.ballX - ballSprites.halfSize,
+            sim.ballY - ballSprites.halfSize,
+            ballSprites.logicalSize,
+            ballSprites.logicalSize
+        );
     }
 
     let lastTimestamp = performance.now();
     function loop(now) {
+        rafId = 0;
+        if (document.hidden || !isPreviewVisible) return;
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTimestamp) / 1000));
         lastTimestamp = now;
         stepPreview(dt);
         renderPreview();
-        requestAnimationFrame(loop);
+        rafId = requestAnimationFrame(loop);
     }
 
+    function ensureLoop() {
+        if (!rafId && !document.hidden && isPreviewVisible) {
+            lastTimestamp = performance.now();
+            rafId = requestAnimationFrame(loop);
+        }
+    }
+
+    // Pause preview animation when scrolled off-screen on mobile (saves battery & keeps scroll silky)
+    if ("IntersectionObserver" in window) {
+        const observer = new IntersectionObserver((entries) => {
+            isPreviewVisible = entries[0].isIntersecting;
+            if (isPreviewVisible) {
+                ensureLoop();
+            } else if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = 0;
+            }
+        }, { threshold: 0.05 });
+        observer.observe(previewCanvas);
+    }
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = 0;
+            }
+        } else {
+            ensureLoop();
+        }
+    });
+
     // Event bindings
+    presetButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const preset = THEME_PRESETS[btn.dataset.preset];
+            if (!preset) return;
+            state.bgColor = preset.bgColor;
+            state.gameColor = preset.gameColor;
+            state.paddleColor = preset.paddleColor;
+            state.ballColor = preset.ballColor;
+            state.lightColor = preset.lightColor;
+            applyStateToControls();
+        });
+    });
+
     bgColorInput.addEventListener("input", () => {
         state.bgColor = bgColorInput.value;
-        syncDerivedUI();
+        syncDerivedUI(false);
     });
 
     gameColorInput.addEventListener("input", () => {
         state.gameColor = gameColorInput.value;
-        syncDerivedUI();
+        syncDerivedUI(true);
     });
 
     paddleColorInput.addEventListener("input", () => {
         state.paddleColor = paddleColorInput.value;
-        syncDerivedUI();
+        syncDerivedUI(true);
     });
 
     ballColorInput.addEventListener("input", () => {
         if (state.gameMode !== "invisibleBall") {
             state.ballColor = ballColorInput.value;
-            syncDerivedUI();
+            syncDerivedUI(true);
         }
     });
 
     gameModeSelect.addEventListener("change", () => {
         state.gameMode = gameModeSelect.value === "invisibleBall" ? "invisibleBall" : "normal";
-        // Always show the preserved normal ball color in the disabled input when switching back
         ballColorInput.value = state.ballColor;
-        syncDerivedUI();
+        syncDerivedUI(true);
     });
 
     playersModeSelect.addEventListener("change", () => {
         state.playersMode = playersModeSelect.value === "bot" ? "bot" : "2p";
-        syncDerivedUI();
+        syncDerivedUI(false);
     });
 
     botDifficultySelect.addEventListener("change", () => {
         state.botDifficulty = botDifficultySelect.value;
-        syncDerivedUI();
+        syncDerivedUI(false);
     });
 
     gameSpeedInput.addEventListener("input", () => {
         state.gameSpeed = S.clampNumber(gameSpeedInput.value, 0.2, 3, PONG_DEFAULTS.gameSpeed);
-        syncDerivedUI();
+        syncDerivedUI(false);
     });
 
     pointsLimitInput.addEventListener("input", () => {
@@ -331,12 +434,12 @@
 
     abilityEnabledInput.addEventListener("change", () => {
         state.abilityEnabled = abilityEnabledInput.checked;
-        syncDerivedUI();
+        syncDerivedUI(false);
     });
 
     abilityCooldownInput.addEventListener("input", () => {
         state.abilityCooldown = S.clampNumber(abilityCooldownInput.value, 3, 20, PONG_DEFAULTS.abilityCooldown);
-        syncDerivedUI();
+        syncDerivedUI(false);
     });
 
     soundEnabledInput.addEventListener("change", () => {
@@ -345,17 +448,17 @@
 
     lightColorInput.addEventListener("input", () => {
         state.lightColor = lightColorInput.value;
-        syncDerivedUI();
+        syncDerivedUI(true);
     });
 
     lightZoneInput.addEventListener("input", () => {
         state.lightZone = S.clampNumber(lightZoneInput.value, 0.3, 2.5, PONG_DEFAULTS.lightZone);
-        syncDerivedUI();
+        syncDerivedUI(true);
     });
 
     lightTransparencyInput.addEventListener("input", () => {
         state.lightTransparency = S.clampInt(lightTransparencyInput.value, 100, 300, PONG_DEFAULTS.lightTransparency);
-        syncDerivedUI();
+        syncDerivedUI(true);
     });
 
     resetBtn.addEventListener("click", () => {
@@ -370,8 +473,17 @@
         window.location.href = "game.html";
     });
 
-    window.addEventListener("resize", renderPreview);
+    let resizeRaf = 0;
+    window.addEventListener("resize", () => {
+        if (resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = 0;
+            resizePreviewCanvas();
+            renderPreview();
+        });
+    });
 
     applyStateToControls();
-    requestAnimationFrame(loop);
+    resizePreviewCanvas();
+    ensureLoop();
 })();

@@ -7,6 +7,13 @@
     const FIRE_SPEED_MULTIPLIER = 1.68;
     const SERVE_PAUSE_SECONDS = 0.85;
     const INITIAL_SERVE_PAUSE_SECONDS = 1.0;
+    const RING_CIRCUMFERENCE = 2 * Math.PI * 26; // Matches r="26" in game.html SVG rings
+
+    // Detect touch/mobile devices to tune pixel density & particle budget for locked 60/120fps
+    const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    const MAX_PARTICLES = isCoarsePointer ? 42 : 76;
+    const MAX_SHOCKWAVES = 8;
+    const MAX_TRAIL = 18;
 
     // Load validated settings from localStorage
     const settings = S.loadSettings();
@@ -17,7 +24,8 @@
     const body = document.body;
     const touchSurface = document.getElementById("touch-surface");
     const canvas = document.getElementById("pong-canvas");
-    const ctx = canvas.getContext("2d");
+    // alpha:false avoids expensive per-frame canvas alpha compositing; desynchronized lowers touch latency
+    const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true }) || canvas.getContext("2d");
     const arenaFrame = document.getElementById("arena-frame");
     const arenaBanner = document.getElementById("arena-banner");
     const bannerTitle = document.getElementById("banner-title");
@@ -36,7 +44,11 @@
     const fsEnterIcon = document.getElementById("fs-enter-icon");
     const fsExitIcon = document.getElementById("fs-exit-icon");
     const pauseBtn = document.getElementById("pause-btn");
+    const pauseIcon = document.getElementById("pause-icon");
+    const playIcon = document.getElementById("play-icon");
     const muteBtn = document.getElementById("mute-btn");
+    const soundOnIcon = document.getElementById("sound-on-icon");
+    const soundOffIcon = document.getElementById("sound-off-icon");
     const settingsBtn = document.getElementById("settings-btn");
 
     const abilitiesBar = document.getElementById("abilities-bar");
@@ -44,10 +56,12 @@
     const leftAbilityFill = document.getElementById("left-ability-fill");
     const leftAbilityStatus = document.getElementById("left-ability-status");
     const leftRingLabel = document.getElementById("left-ring-label");
+    const leftRingProgress = document.getElementById("left-ring-progress");
     const rightAbilityFrame = document.getElementById("right-ability-frame");
     const rightAbilityFill = document.getElementById("right-ability-fill");
     const rightAbilityStatus = document.getElementById("right-ability-status");
     const rightRingLabel = document.getElementById("right-ring-label");
+    const rightRingProgress = document.getElementById("right-ring-progress");
     const rightAbilityKey = document.getElementById("right-ability-key");
     const rightHintEl = document.getElementById("right-hint");
     const rotateMenuBtn = document.getElementById("rotate-menu-btn");
@@ -64,6 +78,33 @@
     const statFiresEl = document.getElementById("stat-fires");
     const restartBtn = document.getElementById("restart-btn");
     const menuBtn = document.getElementById("menu-btn");
+
+    // Pre-computed trail color tables (0 per-frame rgba() string allocations)
+    const normalTrailColors = S.precomputeTrailColors(settings.ballColor, MAX_TRAIL, 0.3);
+    const fireTrailColors = new Array(MAX_TRAIL);
+    for (let i = 0; i < MAX_TRAIL; i++) {
+        const t = (i + 1) / MAX_TRAIL;
+        fireTrailColors[i] = t > 0.72
+            ? `rgba(254, 240, 138, ${(t * 0.68).toFixed(3)})`
+            : t > 0.36
+                ? `rgba(249, 115, 22, ${(t * 0.56).toFixed(3)})`
+                : `rgba(239, 68, 68, ${(t * 0.4).toFixed(3)})`;
+    }
+
+    const FIRE_PALETTE = ["#fef08a", "#facc15", "#f97316", "#ef4444"];
+    const HIT_PALETTE = [settings.paddleColor, isInvisibleMode ? settings.lightColor : settings.ballColor, "#f8fafc"];
+    const WALL_FIRE_PALETTE = ["#facc15", "#f97316"];
+    const WALL_NORMAL_PALETTE = [settings.paddleColor];
+    const WIN_PALETTE = ["#38bdf8", "#facc15", "#f97316", "#22c55e", "#f8fafc"];
+
+    // Offscreen sprite caches (rebuilt only on resize -> 0 per-frame shadowBlur or gradients!)
+    let bgCache = null;
+    let lightSprite = null;
+    let paddleSprites = null;
+    let ballSprites = null;
+    let canvasRect = { top: 0, left: 0, width: ARENA.width, height: ARENA.height };
+    let scaleX = 1;
+    let scaleY = 1;
 
     // Procedural Web Audio API sound effects (100% offline, zero asset dependencies)
     const SoundFX = (function () {
@@ -138,9 +179,9 @@
             },
             win() {
                 const notes = [523.25, 659.25, 783.99, 1046.5];
-                notes.forEach((freq, i) => {
-                    tone("triangle", freq, freq, 0.22, 0.12, i * 0.1);
-                });
+                for (let i = 0; i < notes.length; i++) {
+                    tone("triangle", notes[i], notes[i], 0.22, 0.12, i * 0.1);
+                }
             }
         };
     })();
@@ -159,11 +200,11 @@
     };
     const botProfile = botProfiles[settings.botDifficulty] || botProfiles.medium;
 
-    // Input state using e.code so CapsLock/Shift and opposing key releases work cleanly
+    // Input state
     const pressedKeys = new Set();
-
-    // Multi-touch / pointer tracking (left half = left player, right half = right player in 2P)
     const activePointers = new Map(); // pointerId -> { side: "left" | "right", targetY: number }
+    let leftTouchActive = false;
+    let rightTouchActive = false;
 
     // Rotate-to-landscape guard on portrait phones
     const rotateMediaQuery = window.matchMedia("(max-width: 820px) and (orientation: portrait), (pointer: coarse) and (orientation: portrait)");
@@ -185,9 +226,13 @@
     let shakeTime = 0;
     let shakeMagnitude = 0;
     let fireFlashTimer = 0;
+    let goalFlashTimer = 0;
+    let goalFlashColor = "#38bdf8";
     let elapsedTime = 0;
     let botTargetY = ARENA.height / 2 - ARENA.paddleHeight / 2;
     let botDecisionTimer = 0;
+    let needsStaticRedraw = true;
+    let rafId = 0;
 
     const leftPaddle = {
         side: "left",
@@ -195,7 +240,10 @@
         y: ARENA.height / 2 - ARENA.paddleHeight / 2,
         vy: 0,
         abilityCharge: 0,
-        abilityArmed: false
+        abilityArmed: false,
+        hitFlash: 0,
+        uiLastPct: -1,
+        uiLastState: ""
     };
 
     const rightPaddle = {
@@ -204,7 +252,10 @@
         y: ARENA.height / 2 - ARENA.paddleHeight / 2,
         vy: 0,
         abilityCharge: 0,
-        abilityArmed: false
+        abilityArmed: false,
+        hitFlash: 0,
+        uiLastPct: -1,
+        uiLastState: ""
     };
 
     const ball = {
@@ -213,13 +264,149 @@
         dx: 0,
         dy: 0,
         radius: ARENA.ballRadius,
-        isFire: false,
-        fireOrigin: null
+        isFire: false
     };
 
-    const trail = [];
-    const particles = [];
-    const shockwaves = [];
+    // Zero-allocation fixed-capacity Ring Buffer for ball trail
+    const trailBuf = new Array(MAX_TRAIL);
+    for (let i = 0; i < MAX_TRAIL; i++) {
+        trailBuf[i] = { x: 0, y: 0, isFire: false };
+    }
+    let trailHead = 0;
+    let trailCount = 0;
+
+    function clearTrail() {
+        trailHead = 0;
+        trailCount = 0;
+    }
+
+    function pushTrail(x, y, isFire) {
+        const limit = isFire ? MAX_TRAIL : 11;
+        const slot = trailBuf[trailHead];
+        slot.x = x;
+        slot.y = y;
+        slot.isFire = isFire;
+        trailHead = (trailHead + 1) % MAX_TRAIL;
+        if (trailCount < limit) {
+            trailCount++;
+        } else if (trailCount > limit) {
+            trailCount = limit;
+        }
+    }
+
+    // Zero-allocation Pre-allocated Particle Pool (swap-with-last removal)
+    const particlePool = new Array(MAX_PARTICLES);
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+        particlePool[i] = { x: 0, y: 0, vx: 0, vy: 0, size: 2, color: "#fff", life: 0, maxLife: 0.3 };
+    }
+    let particleCount = 0;
+
+    function addParticle(x, y, vx, vy, size, color, maxLife) {
+        let p;
+        if (particleCount < MAX_PARTICLES) {
+            p = particlePool[particleCount++];
+        } else {
+            // Recycle oldest/first slot cleanly when full
+            p = particlePool[0];
+        }
+        p.x = x;
+        p.y = y;
+        p.vx = vx;
+        p.vy = vy;
+        p.size = size;
+        p.color = color;
+        p.life = 0;
+        p.maxLife = maxLife;
+    }
+
+    // Zero-allocation Shockwave Pool
+    const shockwavePool = new Array(MAX_SHOCKWAVES);
+    for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+        shockwavePool[i] = { x: 0, y: 0, radius: 10, maxRadius: 40, lineWidth: 3, color: "#fff", life: 0, maxLife: 0.35 };
+    }
+    let shockwaveCount = 0;
+
+    function spawnShockwave(x, y, color, maxRadius, lineWidth) {
+        const sw = shockwaveCount < MAX_SHOCKWAVES
+            ? shockwavePool[shockwaveCount++]
+            : shockwavePool[0];
+        sw.x = x;
+        sw.y = y;
+        sw.radius = 10;
+        sw.maxRadius = maxRadius;
+        sw.lineWidth = lineWidth || 4;
+        sw.color = color;
+        sw.life = 0;
+        sw.maxLife = 0.36;
+    }
+
+    function spawnParticles(x, y, count, palette, speedMin, speedMax, sizeMin, sizeMax, lifeMin, lifeMax) {
+        const scaledCount = isCoarsePointer ? Math.max(4, Math.round(count * 0.68)) : count;
+        const pLen = palette.length;
+        for (let i = 0; i < scaledCount; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = speedMin + Math.random() * (speedMax - speedMin);
+            addParticle(
+                x,
+                y,
+                Math.cos(angle) * speed,
+                Math.sin(angle) * speed,
+                sizeMin + Math.random() * (sizeMax - sizeMin),
+                palette[Math.floor(Math.random() * pLen)],
+                lifeMin + Math.random() * (lifeMax - lifeMin)
+            );
+        }
+    }
+
+    function spawnDirectionalSparks(x, y, dirX, count, isFire) {
+        const palette = isFire ? FIRE_PALETTE : HIT_PALETTE;
+        const pLen = palette.length;
+        const scaledCount = isCoarsePointer ? Math.max(5, Math.round(count * 0.65)) : count;
+        for (let i = 0; i < scaledCount; i++) {
+            const spread = (Math.random() - 0.5) * 1.65;
+            const speed = (isFire ? 170 : 100) + Math.random() * (isFire ? 320 : 180);
+            addParticle(
+                x,
+                y,
+                Math.cos(spread) * speed * dirX,
+                Math.sin(spread) * speed,
+                (isFire ? 3 : 2) + Math.random() * (isFire ? 3.8 : 2.2),
+                palette[Math.floor(Math.random() * pLen)],
+                (isFire ? 0.26 : 0.17) + Math.random() * (isFire ? 0.32 : 0.18)
+            );
+        }
+    }
+
+    function rebuildCaches() {
+        const s = Math.max(scaleX, scaleY);
+        bgCache = S.buildArenaCache(settings, canvas.width, canvas.height);
+        paddleSprites = S.buildPaddleSprites(settings.paddleColor, s);
+        ballSprites = S.buildBallSprites(settings.ballColor, isInvisibleMode, settings.gameColor, s);
+        lightSprite = isInvisibleMode ? S.buildLightZoneSprite(settings, s) : null;
+        needsStaticRedraw = true;
+    }
+
+    function refreshCanvasMetrics() {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 10 && rect.height > 10) {
+            canvasRect = rect;
+        }
+
+        // Match physical display pixels capped to 1.5x on mobile (huge GPU win) and 2x on desktop
+        const maxDpr = isCoarsePointer ? 1.5 : 2;
+        const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+        const cssW = canvasRect.width > 10 ? canvasRect.width : Math.min(window.innerWidth, ARENA.width);
+        const targetW = Math.max(460, Math.min(Math.round(ARENA.width * maxDpr), Math.round(cssW * dpr)));
+        const targetH = Math.round(targetW * (ARENA.height / ARENA.width));
+
+        if (canvas.width !== targetW || canvas.height !== targetH || !bgCache) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+            scaleX = canvas.width / ARENA.width;
+            scaleY = canvas.height / ARENA.height;
+            rebuildCaches();
+        }
+    }
 
     // Apply theme & labels once on load
     function initThemeAndHUD() {
@@ -228,7 +415,7 @@
         canvas.style.backgroundColor = settings.gameColor;
 
         const glowColor = isInvisibleMode ? settings.lightColor : settings.ballColor;
-        arenaFrame.style.setProperty("--arena-glow", S.rgba(glowColor, 0.28));
+        arenaFrame.style.setProperty("--arena-glow", S.rgba(glowColor, 0.24));
 
         modeBadgeEl.textContent = isInvisibleMode ? "INVISIBLE BALL" : "NORMAL";
         modeBadgeEl.classList.toggle("is-invisible", isInvisibleMode);
@@ -247,18 +434,18 @@
             rightHintEl.innerHTML = `Bot: AI (${settings.botDifficulty})`;
         }
 
-        updateMuteIcon();
-        resizeCanvas();
-    }
-
-    function resizeCanvas() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const targetW = Math.round(ARENA.width * dpr);
-        const targetH = Math.round(ARENA.height * dpr);
-        if (canvas.width !== targetW || canvas.height !== targetH) {
-            canvas.width = targetW;
-            canvas.height = targetH;
+        // Initialize SVG progress ring dasharray once
+        if (leftRingProgress) {
+            leftRingProgress.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
+            leftRingProgress.style.strokeDashoffset = `${RING_CIRCUMFERENCE}`;
         }
+        if (rightRingProgress) {
+            rightRingProgress.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
+            rightRingProgress.style.strokeDashoffset = `${RING_CIRCUMFERENCE}`;
+        }
+
+        updateMuteIcon();
+        refreshCanvasMetrics();
     }
 
     function getFullscreenElement() {
@@ -274,6 +461,7 @@
         }
         if (fsEnterIcon) fsEnterIcon.hidden = isFs;
         if (fsExitIcon) fsExitIcon.hidden = !isFs;
+        refreshCanvasMetrics();
     }
 
     function tryLockLandscape() {
@@ -288,7 +476,6 @@
         const exit = document.exitFullscreen || document.webkitExitFullscreen;
 
         if (!req) {
-            // iOS Safari fallback: Fullscreen API is unavailable on normal web pages
             showBanner("FULLSCREEN", "Share → Add to Home Screen", 2.6);
             return;
         }
@@ -312,9 +499,10 @@
 
     function updateMuteIcon() {
         const on = SoundFX.isEnabled();
-        muteBtn.textContent = on ? "🔊" : "🔇";
         muteBtn.classList.toggle("is-muted", !on);
         muteBtn.setAttribute("aria-label", on ? "Mute sound" : "Unmute sound");
+        if (soundOnIcon) soundOnIcon.hidden = !on;
+        if (soundOffIcon) soundOffIcon.hidden = on;
     }
 
     function showBanner(title, subtitle, duration) {
@@ -334,57 +522,6 @@
         shakeTime = Math.max(shakeTime, duration);
     }
 
-    function spawnParticles(x, y, count, palette, speedMin, speedMax, sizeMin, sizeMax, lifeMin, lifeMax) {
-        for (let i = 0; i < count; i++) {
-            const angle = Math.random() * Math.PI * 2;
-            const speed = speedMin + Math.random() * (speedMax - speedMin);
-            particles.push({
-                x,
-                y,
-                vx: Math.cos(angle) * speed,
-                vy: Math.sin(angle) * speed,
-                size: sizeMin + Math.random() * (sizeMax - sizeMin),
-                color: palette[Math.floor(Math.random() * palette.length)],
-                life: 0,
-                maxLife: lifeMin + Math.random() * (lifeMax - lifeMin)
-            });
-        }
-    }
-
-    function spawnDirectionalSparks(x, y, dirX, count, isFire) {
-        const palette = isFire
-            ? ["#fef08a", "#facc15", "#f97316", "#ef4444"]
-            : [settings.paddleColor, isInvisibleMode ? settings.lightColor : settings.ballColor, "#f8fafc"];
-
-        for (let i = 0; i < count; i++) {
-            const spread = (Math.random() - 0.5) * 1.65;
-            const speed = (isFire ? 170 : 100) + Math.random() * (isFire ? 320 : 180);
-            particles.push({
-                x,
-                y,
-                vx: Math.cos(spread) * speed * dirX,
-                vy: Math.sin(spread) * speed,
-                size: (isFire ? 3 : 2) + Math.random() * (isFire ? 4 : 2.2),
-                color: palette[Math.floor(Math.random() * palette.length)],
-                life: 0,
-                maxLife: (isFire ? 0.28 : 0.18) + Math.random() * (isFire ? 0.34 : 0.2)
-            });
-        }
-    }
-
-    function spawnShockwave(x, y, color, maxRadius, lineWidth) {
-        shockwaves.push({
-            x,
-            y,
-            radius: 10,
-            maxRadius,
-            lineWidth: lineWidth || 4,
-            color,
-            life: 0,
-            maxLife: 0.38
-        });
-    }
-
     function serveBall(direction) {
         rallySpeed = baseBallSpeed;
         speedIncrement = baseSpeedIncrement;
@@ -394,10 +531,8 @@
         ball.x = ARENA.width / 2;
         ball.y = ARENA.height / 2;
         ball.isFire = false;
-        ball.fireOrigin = null;
-        trail.length = 0;
+        clearTrail();
 
-        // Pick a fair serve angle between -24 deg and +24 deg with exact speed magnitude = rallySpeed
         const angle = (Math.random() * 2 - 1) * (Math.PI * 0.13);
         const dir = direction || (Math.random() > 0.5 ? 1 : -1);
         ball.dx = Math.cos(angle) * rallySpeed * dir;
@@ -406,7 +541,6 @@
 
     function popElement(el) {
         el.classList.remove("pop");
-        // Force reflow to retrigger transition cleanly
         void el.offsetWidth;
         el.classList.add("pop");
         setTimeout(() => el.classList.remove("pop"), 220);
@@ -423,35 +557,60 @@
         if (hudRallyValueEl) hudRallyValueEl.textContent = text;
     }
 
-    function updateAbilityUIFor(paddle, frameEl, fillEl, statusEl, ringLabelEl) {
+    // Dirty-checked HUD update: touches DOM only when integer % or state actually changes!
+    function updateAbilityUIFor(paddle, frameEl, fillEl, statusEl, ringLabelEl, ringProgressEl, force) {
         const pct = Math.round(Math.min(1, paddle.abilityCharge) * 100);
-        fillEl.style.width = `${pct}%`;
-        frameEl.style.setProperty("--charge", `${pct}%`);
+        const state = !settings.abilityEnabled
+            ? "off"
+            : paddle.abilityArmed
+                ? "armed"
+                : paddle.abilityCharge >= 1
+                    ? "ready"
+                    : "charging";
 
-        const isReady = settings.abilityEnabled && paddle.abilityCharge >= 1 && !paddle.abilityArmed;
-        const isArmed = settings.abilityEnabled && paddle.abilityArmed;
+        if (!force && pct === paddle.uiLastPct && state === paddle.uiLastState) {
+            return;
+        }
 
-        frameEl.classList.toggle("is-ready", isReady);
-        frameEl.classList.toggle("is-armed", isArmed);
+        if (force || pct !== paddle.uiLastPct) {
+            const ratio = pct / 100;
+            fillEl.style.transform = `scaleX(${ratio})`;
+            if (ringProgressEl) {
+                ringProgressEl.style.strokeDashoffset = `${(RING_CIRCUMFERENCE * (1 - ratio)).toFixed(2)}`;
+            }
+            if (state === "charging") {
+                const label = `${pct}%`;
+                statusEl.textContent = label;
+                if (ringLabelEl) ringLabelEl.textContent = label;
+            }
+            paddle.uiLastPct = pct;
+        }
 
-        if (!settings.abilityEnabled) {
-            statusEl.textContent = "OFF";
-            if (ringLabelEl) ringLabelEl.textContent = "OFF";
-        } else if (isArmed) {
-            statusEl.textContent = "ARMED!";
-            if (ringLabelEl) ringLabelEl.textContent = "ARM";
-        } else if (isReady) {
-            statusEl.textContent = "READY";
-            if (ringLabelEl) ringLabelEl.textContent = "RDY";
-        } else {
-            statusEl.textContent = `${pct}%`;
-            if (ringLabelEl) ringLabelEl.textContent = `${pct}%`;
+        if (force || state !== paddle.uiLastState) {
+            frameEl.classList.toggle("is-ready", state === "ready");
+            frameEl.classList.toggle("is-armed", state === "armed");
+
+            if (state === "off") {
+                statusEl.textContent = "OFF";
+                if (ringLabelEl) ringLabelEl.textContent = "OFF";
+            } else if (state === "armed") {
+                statusEl.textContent = "ARMED!";
+                if (ringLabelEl) ringLabelEl.textContent = "FIRE!";
+            } else if (state === "ready") {
+                statusEl.textContent = "READY";
+                if (ringLabelEl) ringLabelEl.textContent = "RDY";
+            } else {
+                const label = `${pct}%`;
+                statusEl.textContent = label;
+                if (ringLabelEl) ringLabelEl.textContent = label;
+            }
+            paddle.uiLastState = state;
         }
     }
 
-    function updateAbilitiesUI() {
-        updateAbilityUIFor(leftPaddle, leftAbilityFrame, leftAbilityFill, leftAbilityStatus, leftRingLabel);
-        updateAbilityUIFor(rightPaddle, rightAbilityFrame, rightAbilityFill, rightAbilityStatus, rightRingLabel);
+    function updateAbilitiesUI(force) {
+        updateAbilityUIFor(leftPaddle, leftAbilityFrame, leftAbilityFill, leftAbilityStatus, leftRingLabel, leftRingProgress, force);
+        updateAbilityUIFor(rightPaddle, rightAbilityFrame, rightAbilityFill, rightAbilityStatus, rightRingLabel, rightRingProgress, force);
     }
 
     function tryArmFireAbility(paddle) {
@@ -463,15 +622,15 @@
             paddle.x + ARENA.paddleWidth / 2,
             paddle.y + ARENA.paddleHeight / 2,
             10,
-            ["#fef08a", "#f97316", "#ef4444"],
+            FIRE_PALETTE,
             40,
             140,
             2,
             4,
             0.2,
-            0.4
+            0.38
         );
-        updateAbilitiesUI();
+        updateAbilitiesUI(false);
         return true;
     }
 
@@ -488,16 +647,18 @@
 
         const goalX = scoredByLeft ? ARENA.width - 12 : 12;
         const burstColor = scoredByLeft ? "#38bdf8" : "#fb923c";
-        spawnParticles(goalX, ball.y, 26, [burstColor, "#f8fafc", "#facc15"], 90, 320, 2.5, 5.5, 0.35, 0.72);
+        goalFlashColor = burstColor;
+        goalFlashTimer = 0.24;
+        spawnParticles(goalX, ball.y, 24, [burstColor, "#f8fafc", "#facc15"], 90, 320, 2.5, 5.2, 0.32, 0.68);
         spawnShockwave(goalX, ball.y, burstColor, 95, 4);
         triggerShake(5, 0.16);
 
-        // Disarm unspent fire shots on point reset while preserving 100% charge (fairness!)
+        // Disarm unspent fire shots on point reset while preserving 100% charge
         leftPaddle.abilityArmed = false;
         rightPaddle.abilityArmed = false;
         ball.isFire = false;
-        ball.fireOrigin = null;
-        trail.length = 0;
+        clearTrail();
+        updateAbilitiesUI(false);
 
         if (leftScore >= settings.pointsLimit) {
             finishGame("Left");
@@ -508,7 +669,6 @@
             return;
         }
 
-        // Next serve goes toward the player who just scored
         serveDirection = scoredByLeft ? -1 : 1;
         serveTimer = SERVE_PAUSE_SECONDS;
         serveBall(serveDirection);
@@ -535,23 +695,29 @@
         spawnParticles(
             ARENA.width / 2,
             ARENA.height / 2,
-            45,
-            ["#38bdf8", "#facc15", "#f97316", "#22c55e", "#f8fafc"],
+            40,
+            WIN_PALETTE,
             80,
             340,
             3,
-            6,
-            0.6,
-            1.3
+            5.8,
+            0.55,
+            1.2
         );
+        needsStaticRedraw = true;
     }
 
     function togglePause() {
         if (isGameOver) return;
         isPaused = !isPaused;
         pauseOverlay.classList.toggle("is-open", isPaused);
-        pauseBtn.textContent = isPaused ? "▶" : "⏸";
         pauseBtn.setAttribute("aria-label", isPaused ? "Resume game" : "Pause game");
+        if (pauseIcon) pauseIcon.hidden = isPaused;
+        if (playIcon) playIcon.hidden = !isPaused;
+        if (!isPaused) {
+            lastTime = performance.now();
+        }
+        needsStaticRedraw = true;
     }
 
     function restartGame() {
@@ -565,36 +731,52 @@
         shakeTime = 0;
         shakeMagnitude = 0;
         fireFlashTimer = 0;
-        particles.length = 0;
-        shockwaves.length = 0;
-        trail.length = 0;
+        goalFlashTimer = 0;
+        particleCount = 0;
+        shockwaveCount = 0;
+        clearTrail();
 
         leftPaddle.y = ARENA.height / 2 - ARENA.paddleHeight / 2;
         leftPaddle.vy = 0;
         leftPaddle.abilityCharge = 0;
         leftPaddle.abilityArmed = false;
+        leftPaddle.hitFlash = 0;
 
         rightPaddle.y = ARENA.height / 2 - ARENA.paddleHeight / 2;
         rightPaddle.vy = 0;
         rightPaddle.abilityCharge = 0;
         rightPaddle.abilityArmed = false;
+        rightPaddle.hitFlash = 0;
 
         pauseOverlay.classList.remove("is-open");
         gameOverOverlay.classList.remove("is-open");
-        pauseBtn.textContent = "⏸";
+        if (pauseIcon) pauseIcon.hidden = false;
+        if (playIcon) playIcon.hidden = true;
 
         updateScoresUI();
         updateRallyUI();
-        updateAbilitiesUI();
+        updateAbilitiesUI(true);
 
         serveDirection = Math.random() > 0.5 ? 1 : -1;
         serveTimer = INITIAL_SERVE_PAUSE_SECONDS;
         serveBall(serveDirection);
         showBanner("GET READY", `FIRST TO ${settings.pointsLimit}`, INITIAL_SERVE_PAUSE_SECONDS);
+        needsStaticRedraw = true;
     }
 
     function backToMenu() {
         window.location.href = "index.html";
+    }
+
+    function syncTouchFlags() {
+        let l = false;
+        let r = false;
+        activePointers.forEach((entry) => {
+            if (entry.side === "left") l = true;
+            else r = true;
+        });
+        leftTouchActive = l;
+        rightTouchActive = r;
     }
 
     function findPointerTarget(side) {
@@ -607,12 +789,11 @@
 
     function steerToward(paddle, targetY) {
         const diff = targetY - paddle.y;
-        const deadZone = 2.5;
-        if (Math.abs(diff) <= deadZone) {
+        if (Math.abs(diff) <= 2) {
             paddle.vy = 0;
         } else {
-            const maxTouchSpeed = paddleMoveSpeed * 1.65;
-            paddle.vy = Math.sign(diff) * Math.min(maxTouchSpeed, Math.abs(diff) * 15);
+            const maxTouchSpeed = paddleMoveSpeed * 1.75;
+            paddle.vy = Math.sign(diff) * Math.min(maxTouchSpeed, Math.abs(diff) * 16);
         }
     }
 
@@ -620,18 +801,20 @@
         return Math.max(0, Math.min(ARENA.height - ARENA.paddleHeight, y));
     }
 
+    // Uses cached canvasRect -> ZERO layout thrashing during 120Hz touchmove!
     function mapClientYToPaddleY(clientY) {
-        const rect = canvas.getBoundingClientRect();
-        if (!rect.height) return leftPaddle.y;
-        const ratio = (clientY - rect.top) / rect.height;
+        if (!canvasRect.height) return leftPaddle.y;
+        const ratio = (clientY - canvasRect.top) / canvasRect.height;
         return clampPaddleY(ratio * ARENA.height - ARENA.paddleHeight / 2);
     }
 
     function updateLeftPaddleInput() {
-        const pointerTarget = findPointerTarget("left");
-        if (pointerTarget !== null) {
-            steerToward(leftPaddle, pointerTarget);
-            return;
+        if (leftTouchActive) {
+            const pointerTarget = findPointerTarget("left");
+            if (pointerTarget !== null) {
+                steerToward(leftPaddle, pointerTarget);
+                return;
+            }
         }
 
         const up = pressedKeys.has("KeyW");
@@ -643,10 +826,12 @@
 
     function updateRightPaddleInput(dt) {
         if (!isBotMode) {
-            const pointerTarget = findPointerTarget("right");
-            if (pointerTarget !== null) {
-                steerToward(rightPaddle, pointerTarget);
-                return;
+            if (rightTouchActive) {
+                const pointerTarget = findPointerTarget("right");
+                if (pointerTarget !== null) {
+                    steerToward(rightPaddle, pointerTarget);
+                    return;
+                }
             }
 
             const up = pressedKeys.has("ArrowUp");
@@ -657,7 +842,6 @@
             return;
         }
 
-        // Bot AI decision loop
         botDecisionTimer -= dt;
         if (botDecisionTimer <= 0) {
             botDecisionTimer = botProfile.reactInterval;
@@ -668,7 +852,6 @@
                 botTargetY = ARENA.height / 2 - ARENA.paddleHeight / 2;
             }
 
-            // Tactical bot fire shot usage when ready and ball is coming toward it
             if (
                 settings.abilityEnabled &&
                 rightPaddle.abilityCharge >= 1 &&
@@ -682,8 +865,7 @@
         }
 
         const diff = botTargetY - rightPaddle.y;
-        const deadZone = 6;
-        if (Math.abs(diff) <= deadZone) {
+        if (Math.abs(diff) <= 6) {
             rightPaddle.vy = 0;
         } else {
             rightPaddle.vy = Math.sign(diff) * Math.min(botProfile.maxSpeed, Math.abs(diff) * 7.5);
@@ -691,55 +873,54 @@
     }
 
     function movePaddle(paddle, dt) {
-        paddle.y += paddle.vy * dt;
-        if (paddle.y < 0) paddle.y = 0;
-        if (paddle.y + ARENA.paddleHeight > ARENA.height) {
-            paddle.y = ARENA.height - ARENA.paddleHeight;
+        if (paddle.vy !== 0) {
+            paddle.y += paddle.vy * dt;
+            if (paddle.y < 0) paddle.y = 0;
+            else if (paddle.y + ARENA.paddleHeight > ARENA.height) {
+                paddle.y = ARENA.height - ARENA.paddleHeight;
+            }
+        }
+        if (paddle.hitFlash > 0) {
+            paddle.hitFlash = Math.max(0, paddle.hitFlash - dt * 5);
         }
     }
 
     function reflectFromPaddle(paddle, outgoingSignX) {
         const relativeHit = (ball.y - (paddle.y + ARENA.paddleHeight / 2)) / (ARENA.paddleHeight / 2);
         const clampedHit = Math.max(-1, Math.min(1, relativeHit));
-        const maxAngle = Math.PI * 0.29; // ~52 degrees for snappy strategic angles
-        const angle = clampedHit * maxAngle;
+        const angle = clampedHit * (Math.PI * 0.29);
 
         currentRally++;
         if (currentRally > bestRally) bestRally = currentRally;
         updateRallyUI();
 
-        // Always update underlying rally speed smoothly, capped for playability
         rallySpeed = Math.min(maxNormalSpeed, rallySpeed + speedIncrement);
         speedIncrement *= 0.94;
+        paddle.hitFlash = 1;
 
-        // Fire Ability applies ONLY for this single hit!
         let outgoingSpeed = rallySpeed;
         if (settings.abilityEnabled && paddle.abilityArmed) {
             paddle.abilityArmed = false;
             paddle.abilityCharge = 0;
             outgoingSpeed = Math.min(maxFireSpeed, rallySpeed * FIRE_SPEED_MULTIPLIER);
             ball.isFire = true;
-            ball.fireOrigin = { x: ball.x, y: ball.y };
             fireShotsUsed++;
-            fireFlashTimer = 0.28;
-            arenaFrame.classList.add("fire-flash");
-            triggerShake(7, 0.22);
+            fireFlashTimer = 0.26;
+            triggerShake(6.5, 0.2);
             showBanner("FIRE SHOT!", "", 0.45);
-            spawnShockwave(ball.x, ball.y, "#f97316", 85, 5);
-            spawnDirectionalSparks(ball.x, ball.y, outgoingSignX, 26, true);
+            spawnShockwave(ball.x, ball.y, "#f97316", 86, 5);
+            spawnDirectionalSparks(ball.x, ball.y, outgoingSignX, 24, true);
             SoundFX.fireLaunch();
         } else {
-            // Returning a Fire Shot ends the speed boost and restores normal rally speed
             ball.isFire = false;
-            ball.fireOrigin = null;
             spawnShockwave(ball.x, ball.y, isInvisibleMode ? settings.lightColor : settings.paddleColor, 38, 2.5);
-            spawnDirectionalSparks(ball.x, ball.y, outgoingSignX, 11, false);
+            spawnDirectionalSparks(ball.x, ball.y, outgoingSignX, 10, false);
             SoundFX.paddleHit(currentRally);
         }
 
         ball.dx = Math.cos(angle) * outgoingSpeed * outgoingSignX;
         ball.dy = Math.sin(angle) * outgoingSpeed;
-        updateAbilitiesUI();
+        updateAbilitiesUI(false);
     }
 
     function stepBall(dt) {
@@ -751,20 +932,18 @@
             ball.x += ball.dx * subDt;
             ball.y += ball.dy * subDt;
 
-            // Top / bottom walls
             if (ball.y - ball.radius <= 0) {
                 ball.y = ball.radius;
                 ball.dy = Math.abs(ball.dy);
-                spawnParticles(ball.x, 2, 6, ball.isFire ? ["#facc15", "#f97316"] : [settings.paddleColor], 45, 130, 1.5, 3, 0.14, 0.28);
+                spawnParticles(ball.x, 2, 5, ball.isFire ? WALL_FIRE_PALETTE : WALL_NORMAL_PALETTE, 45, 130, 1.5, 2.8, 0.14, 0.26);
                 SoundFX.wallHit();
             } else if (ball.y + ball.radius >= ARENA.height) {
                 ball.y = ARENA.height - ball.radius;
                 ball.dy = -Math.abs(ball.dy);
-                spawnParticles(ball.x, ARENA.height - 2, 6, ball.isFire ? ["#facc15", "#f97316"] : [settings.paddleColor], 45, 130, 1.5, 3, 0.14, 0.28);
+                spawnParticles(ball.x, ARENA.height - 2, 5, ball.isFire ? WALL_FIRE_PALETTE : WALL_NORMAL_PALETTE, 45, 130, 1.5, 2.8, 0.14, 0.26);
                 SoundFX.wallHit();
             }
 
-            // Left paddle collision
             if (
                 ball.dx < 0 &&
                 ball.x - ball.radius <= leftPaddle.x + ARENA.paddleWidth &&
@@ -776,7 +955,6 @@
                 reflectFromPaddle(leftPaddle, 1);
             }
 
-            // Right paddle collision
             if (
                 ball.dx > 0 &&
                 ball.x + ball.radius >= rightPaddle.x &&
@@ -788,7 +966,6 @@
                 reflectFromPaddle(rightPaddle, -1);
             }
 
-            // Goal checks
             if (ball.x + ball.radius < 0) {
                 handlePointScored(false);
                 return;
@@ -799,38 +976,34 @@
             }
         }
 
-        // Update trail and fire embers
-        trail.push({ x: ball.x, y: ball.y, isFire: ball.isFire });
-        const maxTrail = ball.isFire ? 20 : 12;
-        while (trail.length > maxTrail) trail.shift();
-
-        if (ball.isFire && !isInvisibleMode && Math.random() < 0.85) {
-            particles.push({
-                x: ball.x + (Math.random() - 0.5) * 8,
-                y: ball.y + (Math.random() - 0.5) * 8,
-                vx: -ball.dx * 0.12 + (Math.random() - 0.5) * 45,
-                vy: -ball.dy * 0.12 + (Math.random() - 0.5) * 45,
-                size: 2.2 + Math.random() * 3.5,
-                color: Math.random() > 0.45 ? "#f97316" : "#facc15",
-                life: 0,
-                maxLife: 0.22 + Math.random() * 0.22
-            });
+        if (!isInvisibleMode) {
+            pushTrail(ball.x, ball.y, ball.isFire);
+            if (ball.isFire && Math.random() < (isCoarsePointer ? 0.55 : 0.8)) {
+                addParticle(
+                    ball.x + (Math.random() - 0.5) * 8,
+                    ball.y + (Math.random() - 0.5) * 8,
+                    -ball.dx * 0.12 + (Math.random() - 0.5) * 45,
+                    -ball.dy * 0.12 + (Math.random() - 0.5) * 45,
+                    2 + Math.random() * 3.2,
+                    Math.random() > 0.45 ? "#f97316" : "#facc15",
+                    0.2 + Math.random() * 0.2
+                );
+            }
         }
     }
 
     function emitArmedEmbers(paddle) {
         if (!paddle.abilityArmed || isPaused || isGameOver) return;
-        if (Math.random() < 0.4) {
-            particles.push({
-                x: paddle.x + Math.random() * ARENA.paddleWidth,
-                y: paddle.y + Math.random() * ARENA.paddleHeight,
-                vx: (Math.random() - 0.5) * 35,
-                vy: -35 - Math.random() * 55,
-                size: 1.8 + Math.random() * 2.8,
-                color: Math.random() > 0.4 ? "#facc15" : "#ff6b1a",
-                life: 0,
-                maxLife: 0.25 + Math.random() * 0.22
-            });
+        if (Math.random() < (isCoarsePointer ? 0.26 : 0.4)) {
+            addParticle(
+                paddle.x + Math.random() * ARENA.paddleWidth,
+                paddle.y + Math.random() * ARENA.paddleHeight,
+                (Math.random() - 0.5) * 32,
+                -35 - Math.random() * 50,
+                1.8 + Math.random() * 2.5,
+                Math.random() > 0.4 ? "#facc15" : "#ff6b1a",
+                0.22 + Math.random() * 0.2
+            );
         }
     }
 
@@ -846,32 +1019,43 @@
         }
 
         if (fireFlashTimer > 0) {
-            fireFlashTimer -= dt;
-            if (fireFlashTimer <= 0) arenaFrame.classList.remove("fire-flash");
+            fireFlashTimer = Math.max(0, fireFlashTimer - dt);
         }
 
-        for (let i = particles.length - 1; i >= 0; i--) {
-            const p = particles[i];
+        if (goalFlashTimer > 0) {
+            goalFlashTimer = Math.max(0, goalFlashTimer - dt);
+        }
+
+        // Single Math.pow damping factor shared across all particles this frame
+        const drag = Math.pow(0.25, dt);
+        for (let i = particleCount - 1; i >= 0; i--) {
+            const p = particlePool[i];
             p.life += dt;
             if (p.life >= p.maxLife) {
-                particles.splice(i, 1);
+                // Swap-with-last O(1) removal (zero GC, zero array shift)
+                const last = particlePool[--particleCount];
+                particlePool[i] = last;
+                particlePool[particleCount] = p;
                 continue;
             }
             p.x += p.vx * dt;
             p.y += p.vy * dt;
-            p.vx *= Math.pow(0.25, dt);
-            p.vy *= Math.pow(0.25, dt);
+            p.vx *= drag;
+            p.vy *= drag;
         }
 
-        for (let i = shockwaves.length - 1; i >= 0; i--) {
-            const sw = shockwaves[i];
+        for (let i = shockwaveCount - 1; i >= 0; i--) {
+            const sw = shockwavePool[i];
             sw.life += dt;
             if (sw.life >= sw.maxLife) {
-                shockwaves.splice(i, 1);
+                const last = shockwavePool[--shockwaveCount];
+                shockwavePool[i] = last;
+                shockwavePool[shockwaveCount] = sw;
                 continue;
             }
             const t = sw.life / sw.maxLife;
-            sw.radius = 10 + (sw.maxRadius - 10) * (1 - Math.pow(1 - t, 3));
+            const inv = 1 - t;
+            sw.radius = 10 + (sw.maxRadius - 10) * (1 - inv * inv * inv);
         }
     }
 
@@ -883,7 +1067,6 @@
 
         if (isPaused || isGameOver) return;
 
-        // Paddles remain responsive during serve pause so players can position early
         updateLeftPaddleInput();
         updateRightPaddleInput(dt);
         movePaddle(leftPaddle, dt);
@@ -896,7 +1079,6 @@
             return;
         }
 
-        // Charge Fire Ability smoothly over time while ball is in play
         if (settings.abilityEnabled) {
             const chargeStep = dt / settings.abilityCooldown;
             if (!leftPaddle.abilityArmed && leftPaddle.abilityCharge < 1) {
@@ -905,154 +1087,219 @@
             if (!rightPaddle.abilityArmed && rightPaddle.abilityCharge < 1) {
                 rightPaddle.abilityCharge = Math.min(1, rightPaddle.abilityCharge + chargeStep);
             }
-            updateAbilitiesUI();
+            updateAbilitiesUI(false);
         }
 
         stepBall(dt);
     }
 
-    function drawBall() {
-        const displayColor = isInvisibleMode ? settings.gameColor : settings.ballColor;
-
-        // Motion trail (visible in Normal mode; in Invisible mode keep ball hidden outside light zones!)
-        if (!isInvisibleMode) {
-            for (let i = 0; i < trail.length; i++) {
-                const pt = trail[i];
-                const t = (i + 1) / trail.length;
+    function drawTrailAndBall() {
+        if (!isInvisibleMode && trailCount > 0) {
+            const start = (trailHead - trailCount + MAX_TRAIL) % MAX_TRAIL;
+            for (let i = 0; i < trailCount; i++) {
+                const pt = trailBuf[(start + i) % MAX_TRAIL];
+                const colorIdx = Math.min(MAX_TRAIL - 1, Math.floor(((i + 1) / trailCount) * (MAX_TRAIL - 1)));
+                const t = (i + 1) / trailCount;
+                ctx.fillStyle = pt.isFire ? fireTrailColors[colorIdx] : normalTrailColors[colorIdx];
                 ctx.beginPath();
-                if (pt.isFire) {
-                    const fireColor = t > 0.7 ? `rgba(254, 240, 138, ${t * 0.65})`
-                        : t > 0.35 ? `rgba(249, 115, 22, ${t * 0.55})`
-                        : `rgba(239, 68, 68, ${t * 0.38})`;
-                    ctx.fillStyle = fireColor;
-                    ctx.arc(pt.x, pt.y, ball.radius * (0.4 + t * 0.85), 0, Math.PI * 2);
-                } else {
-                    ctx.fillStyle = S.rgba(displayColor, t * 0.28);
-                    ctx.arc(pt.x, pt.y, ball.radius * (0.45 + t * 0.45), 0, Math.PI * 2);
-                }
+                ctx.arc(
+                    pt.x,
+                    pt.y,
+                    pt.isFire ? ball.radius * (0.4 + t * 0.85) : ball.radius * (0.45 + t * 0.45),
+                    0,
+                    Math.PI * 2
+                );
                 ctx.fill();
             }
         }
 
-        ctx.save();
-        if (ball.isFire && !isInvisibleMode) {
-            ctx.shadowColor = "#ff6b1a";
-            ctx.shadowBlur = 24;
-            const fireBallGrad = ctx.createRadialGradient(
-                ball.x, ball.y, 1,
-                ball.x, ball.y, ball.radius * 1.15
-            );
-            fireBallGrad.addColorStop(0, "#fef9c3");
-            fireBallGrad.addColorStop(0.55, "#fb923c");
-            fireBallGrad.addColorStop(1, "#dc2626");
-            ctx.fillStyle = fireBallGrad;
-            ctx.beginPath();
-            ctx.arc(ball.x, ball.y, ball.radius * 1.1, 0, Math.PI * 2);
-            ctx.fill();
-        } else {
-            if (!isInvisibleMode) {
-                ctx.shadowColor = S.rgba(displayColor, 0.72);
-                ctx.shadowBlur = 14;
-            }
-            ctx.fillStyle = displayColor;
-            ctx.beginPath();
-            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
-            ctx.fill();
+        // 1 ultra-fast drawImage() for the ball (with pre-baked soft glow!)
+        const sprite = ball.isFire ? ballSprites.fire : ballSprites.normal;
+        ctx.drawImage(
+            sprite,
+            ball.x - ballSprites.halfSize,
+            ball.y - ballSprites.halfSize,
+            ballSprites.logicalSize,
+            ballSprites.logicalSize
+        );
+    }
 
-            // Subtle crisp ring when fire ball is passing near a light zone in invisible mode
-            if (isInvisibleMode && ball.isFire) {
-                ctx.strokeStyle = S.rgba(settings.gameColor, 0.9);
-                ctx.lineWidth = 1.5;
-                ctx.stroke();
-            }
+    function drawPaddle(paddle) {
+        const sprite = paddle.abilityArmed ? paddleSprites.armed : paddleSprites.normal;
+        ctx.drawImage(
+            sprite,
+            paddle.x - paddleSprites.pad,
+            paddle.y - paddleSprites.pad,
+            paddleSprites.logicalW,
+            paddleSprites.logicalH
+        );
+
+        // Crisp subtle impact flash overlay when ball strikes paddle
+        if (paddle.hitFlash > 0.02) {
+            ctx.globalAlpha = paddle.hitFlash * 0.55;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(paddle.x, paddle.y + 3, ARENA.paddleWidth, ARENA.paddleHeight - 6);
+            ctx.globalAlpha = 1;
         }
-        ctx.restore();
     }
 
     function drawEffects() {
-        for (const sw of shockwaves) {
-            const t = sw.life / sw.maxLife;
-            ctx.save();
-            ctx.globalAlpha = 1 - t;
-            ctx.strokeStyle = sw.color;
-            ctx.lineWidth = sw.lineWidth * (1 - t * 0.65);
-            ctx.beginPath();
-            ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.restore();
+        if (shockwaveCount > 0) {
+            for (let i = 0; i < shockwaveCount; i++) {
+                const sw = shockwavePool[i];
+                const t = sw.life / sw.maxLife;
+                ctx.globalAlpha = 1 - t;
+                ctx.strokeStyle = sw.color;
+                ctx.lineWidth = sw.lineWidth * (1 - t * 0.65);
+                ctx.beginPath();
+                ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+                ctx.stroke();
+            }
         }
 
-        for (const p of particles) {
-            const t = p.life / p.maxLife;
-            ctx.save();
-            ctx.globalAlpha = 1 - t;
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size * (1 - t * 0.45), 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+        if (particleCount > 0) {
+            for (let i = 0; i < particleCount; i++) {
+                const p = particlePool[i];
+                const t = p.life / p.maxLife;
+                ctx.globalAlpha = 1 - t;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size * (1 - t * 0.45), 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        if (shockwaveCount > 0 || particleCount > 0) {
+            ctx.globalAlpha = 1;
         }
     }
 
     function draw() {
-        const scaleX = canvas.width / ARENA.width;
-        const scaleY = canvas.height / ARENA.height;
+        // Skip redrawing when paused or blocked by rotate screen and nothing is animating (0% GPU!)
+        if ((isRotateBlocked || (isPaused && particleCount === 0 && shockwaveCount === 0 && shakeTime === 0)) && !needsStaticRedraw) {
+            return;
+        }
+        needsStaticRedraw = false;
 
-        ctx.save();
-        ctx.scale(scaleX, scaleY);
-
-        if (shakeTime > 0) {
-            const decay = shakeTime / 0.22;
-            const ox = (Math.random() - 0.5) * 2 * shakeMagnitude * Math.min(1, decay);
-            const oy = (Math.random() - 0.5) * 2 * shakeMagnitude * Math.min(1, decay);
-            ctx.translate(ox, oy);
+        // 1. Blit pre-rendered static background in native pixels (fastest possible clear + bg!)
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (bgCache) {
+            ctx.drawImage(bgCache, 0, 0);
+        } else {
+            ctx.fillStyle = settings.gameColor;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
 
-        S.drawArenaBackground(ctx, settings);
+        // 2. Apply logical arena scale + optional screen shake
+        let ox = 0;
+        let oy = 0;
+        if (shakeTime > 0) {
+            const decay = Math.min(1, shakeTime / 0.22);
+            ox = (Math.random() - 0.5) * 2 * shakeMagnitude * decay * scaleX;
+            oy = (Math.random() - 0.5) * 2 * shakeMagnitude * decay * scaleY;
+        }
+        ctx.setTransform(scaleX, 0, 0, scaleY, ox, oy);
 
-        // Subtle outer edge highlight when holding touch/drag on a side
-        if (findPointerTarget("left") !== null) {
-            ctx.fillStyle = "rgba(56, 189, 248, 0.34)";
+        // 3. Subtle active touch side edge indicator
+        if (leftTouchActive) {
+            ctx.fillStyle = "rgba(56, 189, 248, 0.4)";
             ctx.fillRect(0, 0, 5, ARENA.height);
         }
-        if (!isBotMode && findPointerTarget("right") !== null) {
-            ctx.fillStyle = "rgba(251, 146, 60, 0.34)";
+        if (!isBotMode && rightTouchActive) {
+            ctx.fillStyle = "rgba(251, 146, 60, 0.4)";
             ctx.fillRect(ARENA.width - 5, 0, 5, ARENA.height);
         }
 
-        // Draw Invisible Ball radial glow zones around both paddles
-        if (isInvisibleMode) {
-            const breathe = 1 + Math.sin(elapsedTime * 2.4) * 0.025;
-            S.drawPaddleLightZone(ctx, leftPaddle.x + ARENA.paddleWidth / 2, leftPaddle.y + ARENA.paddleHeight / 2, settings, breathe);
-            S.drawPaddleLightZone(ctx, rightPaddle.x + ARENA.paddleWidth / 2, rightPaddle.y + ARENA.paddleHeight / 2, settings, breathe);
+        // 4. Invisible Ball radial glow sprites (zero gradient alloc per frame!)
+        if (isInvisibleMode && lightSprite) {
+            const breathe = 1 + Math.sin(elapsedTime * 2.4) * 0.022;
+            const r = lightSprite.radius * breathe;
+            const d = r * 2;
+            ctx.drawImage(
+                lightSprite.canvas,
+                leftPaddle.x + ARENA.paddleWidth / 2 - r,
+                leftPaddle.y + ARENA.paddleHeight / 2 - r,
+                d,
+                d
+            );
+            ctx.drawImage(
+                lightSprite.canvas,
+                rightPaddle.x + ARENA.paddleWidth / 2 - r,
+                rightPaddle.y + ARENA.paddleHeight / 2 - r,
+                d,
+                d
+            );
         }
 
-        S.drawPaddleShape(
-            ctx, leftPaddle.x, leftPaddle.y, ARENA.paddleWidth, ARENA.paddleHeight,
-            settings.paddleColor, leftPaddle.abilityArmed, elapsedTime
-        );
-        S.drawPaddleShape(
-            ctx, rightPaddle.x, rightPaddle.y, ARENA.paddleWidth, ARENA.paddleHeight,
-            settings.paddleColor, rightPaddle.abilityArmed, elapsedTime
-        );
-
-        drawBall();
+        // 5. Paddles, ball, and FX
+        drawPaddle(leftPaddle);
+        drawPaddle(rightPaddle);
+        drawTrailAndBall();
         drawEffects();
 
-        ctx.restore();
+        // 6. Lightweight in-canvas border flash on Fire Shot / Goal (replaces expensive CSS box-shadow transition!)
+        if (fireFlashTimer > 0) {
+            ctx.globalAlpha = (fireFlashTimer / 0.26) * 0.72;
+            ctx.strokeStyle = "#f97316";
+            ctx.lineWidth = 6;
+            ctx.strokeRect(3, 3, ARENA.width - 6, ARENA.height - 6);
+            ctx.globalAlpha = 1;
+        } else if (goalFlashTimer > 0) {
+            ctx.globalAlpha = (goalFlashTimer / 0.24) * 0.5;
+            ctx.strokeStyle = goalFlashColor;
+            ctx.lineWidth = 5;
+            ctx.strokeRect(2.5, 2.5, ARENA.width - 5, ARENA.height - 5);
+            ctx.globalAlpha = 1;
+        }
     }
 
     let lastTime = performance.now();
     function gameLoop(now) {
+        rafId = 0;
+        if (document.hidden) return;
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
         update(dt);
         draw();
-        requestAnimationFrame(gameLoop);
+        rafId = requestAnimationFrame(gameLoop);
+    }
+
+    function ensureLoopRunning() {
+        if (!rafId && !document.hidden) {
+            lastTime = performance.now();
+            rafId = requestAnimationFrame(gameLoop);
+        }
     }
 
     // Event Listeners
-    window.addEventListener("resize", resizeCanvas);
+    let resizeRaf = 0;
+    function scheduleResize() {
+        if (resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = 0;
+            refreshCanvasMetrics();
+        });
+    }
+
+    window.addEventListener("resize", scheduleResize);
+    window.addEventListener("orientationchange", () => {
+        setTimeout(refreshCanvasMetrics, 80);
+    });
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = 0;
+            }
+            activePointers.clear();
+            pressedKeys.clear();
+            syncTouchFlags();
+        } else {
+            needsStaticRedraw = true;
+            ensureLoopRunning();
+        }
+    });
 
     document.addEventListener("keydown", (e) => {
         SoundFX.unlock();
@@ -1090,7 +1337,11 @@
         if (isRotateBlocked) {
             activePointers.clear();
             pressedKeys.clear();
+            syncTouchFlags();
+        } else {
+            refreshCanvasMetrics();
         }
+        needsStaticRedraw = true;
         lastTime = performance.now();
     }
 
@@ -1105,15 +1356,16 @@
     window.addEventListener("blur", () => {
         pressedKeys.clear();
         activePointers.clear();
+        syncTouchFlags();
     });
 
-    // Whole-screen left/right half multi-touch dragging
+    // Whole-screen left/right half multi-touch dragging (zero layout queries on move!)
     function handlePlayPointerDown(e) {
         if (isRotateBlocked || isPaused || isGameOver) return;
         if (e.pointerType === "mouse" && e.button !== 0) return;
 
-        const isLeftHalf = e.clientX < window.innerWidth / 2;
-        if (isBotMode && !isLeftHalf) return; // Right side reserved for Fire button in 1P vs Bot
+        const isLeftHalf = e.clientX < window.innerWidth * 0.5;
+        if (isBotMode && !isLeftHalf) return;
 
         SoundFX.unlock();
         e.preventDefault();
@@ -1125,6 +1377,7 @@
             side: isLeftHalf ? "left" : "right",
             targetY: mapClientYToPaddleY(e.clientY)
         });
+        syncTouchFlags();
     }
 
     function handlePlayPointerMove(e) {
@@ -1135,7 +1388,9 @@
     }
 
     function handlePlayPointerUp(e) {
-        activePointers.delete(e.pointerId);
+        if (activePointers.delete(e.pointerId)) {
+            syncTouchFlags();
+        }
     }
 
     [touchSurface, canvas].forEach((surface) => {
@@ -1146,7 +1401,7 @@
         surface.addEventListener("lostpointercapture", handlePlayPointerUp);
     });
 
-    // Instant zero-delay Fire activation on pointerdown (doesn't interrupt paddle drag!)
+    // Instant zero-delay Fire activation on pointerdown (never interrupts paddle drag!)
     leftAbilityFrame.addEventListener("pointerdown", (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         e.preventDefault();
@@ -1208,5 +1463,5 @@
     initThemeAndHUD();
     updateFullscreenUI();
     restartGame();
-    requestAnimationFrame(gameLoop);
+    ensureLoopRunning();
 })();
