@@ -598,6 +598,243 @@ input[type="range"]:disabled {
     opacity: 0.55;
 }
 
+.range-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.step-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: var(--surface-strong);
+    color: #e2e8f0;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 140ms ease, background-color 140ms ease, transform 100ms ease;
+}
+
+.step-btn:hover {
+    border-color: rgba(56, 189, 248, 0.6);
+    background: rgba(51, 65, 85, 0.85);
+}
+
+.step-btn:active {
+    transform: scale(0.92);
+}
+
+.range-control input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+/* Dedicated 4-Level Bot Difficulty Card */
+.difficulty-card {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: var(--radius-md);
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    transition: border-color 180ms ease;
+}
+
+.difficulty-card[data-level="easy"] {
+    border-color: rgba(34, 197, 94, 0.35);
+}
+
+.difficulty-card[data-level="medium"] {
+    border-color: rgba(56, 189, 248, 0.38);
+}
+
+.difficulty-card[data-level="hard"] {
+    border-color: rgba(249, 115, 22, 0.45);
+}
+
+.difficulty-card[data-level="impossible"] {
+    border-color: rgba(244, 63, 94, 0.58);
+    box-shadow: inset 0 0 22px rgba(244, 63, 94, 0.08);
+}
+
+.difficulty-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.difficulty-badge {
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+}
+
+.difficulty-card[data-level="easy"] .difficulty-badge {
+    background: rgba(34, 197, 94, 0.18);
+    color: #86efac;
+}
+
+.difficulty-card[data-level="hard"] .difficulty-badge {
+    background: rgba(249, 115, 22, 0.2);
+    color: #fdba74;
+}
+
+.difficulty-card[data-level="impossible"] .difficulty-badge {
+    background: rgba(244, 63, 94, 0.24);
+    color: #fda4af;
+}
+
+.diff-slider-wrap {
+    margin: 2px 0;
+}
+
+input[type="range"].diff-range {
+    height: 7px;
+    background: linear-gradient(90deg, #22c55e 0%, #38bdf8 55%, #f97316 80%, #f43f5e 100%);
+}
+
+.difficulty-card[data-level="easy"] input[type="range"].diff-range::-webkit-slider-thumb {
+    background: #22c55e;
+}
+
+.difficulty-card[data-level="medium"] input[type="range"].diff-range::-webkit-slider-thumb {
+    background: #38bdf8;
+}
+
+.difficulty-card[data-level="hard"] input[type="range"].diff-range::-webkit-slider-thumb {
+    background: #f97316;
+}
+
+.difficulty-card[data-level="impossible"] input[type="range"].diff-range::-webkit-slider-thumb {
+    background: #f43f5e;
+}
+
+.difficulty-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 7px;
+}
+
+.diff-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 7px 6px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background: rgba(30, 41, 59, 0.65);
+    color: #cbd5e1;
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.diff-btn-top {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.diff-pct {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.65rem;
+    font-weight: 700;
+    opacity: 0.72;
+}
+
+.diff-btn.is-active .diff-pct {
+    opacity: 1;
+}
+
+.diff-btn:hover {
+    border-color: rgba(148, 163, 184, 0.45);
+    color: #f8fafc;
+}
+
+.diff-btn:active {
+    transform: scale(0.96);
+}
+
+.diff-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    opacity: 0.72;
+}
+
+.diff-btn[data-difficulty="easy"] .diff-dot { background: #22c55e; }
+.diff-btn[data-difficulty="medium"] .diff-dot { background: #38bdf8; }
+.diff-btn[data-difficulty="hard"] .diff-dot { background: #f97316; }
+.diff-btn[data-difficulty="impossible"] .diff-dot { background: #f43f5e; }
+
+.diff-btn.is-active {
+    color: #ffffff;
+}
+
+.diff-btn.is-active .diff-dot {
+    opacity: 1;
+    box-shadow: 0 0 10px currentColor;
+}
+
+.diff-btn[data-difficulty="easy"].is-active {
+    border-color: rgba(34, 197, 94, 0.85);
+    background: rgba(34, 197, 94, 0.18);
+    color: #dcfce7;
+}
+
+.diff-btn[data-difficulty="medium"].is-active {
+    border-color: rgba(56, 189, 248, 0.85);
+    background: rgba(56, 189, 248, 0.2);
+    color: #e0f2fe;
+}
+
+.diff-btn[data-difficulty="hard"].is-active {
+    border-color: rgba(249, 115, 22, 0.9);
+    background: rgba(249, 115, 22, 0.22);
+    color: #ffedd5;
+}
+
+.diff-btn[data-difficulty="impossible"].is-active {
+    border-color: rgba(244, 63, 94, 0.92);
+    background: linear-gradient(135deg, rgba(244, 63, 94, 0.28), rgba(249, 115, 22, 0.22));
+    color: #ffe4e6;
+}
+
+.difficulty-desc {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    line-height: 1.35;
+}
+
+.paddle-speed-box {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 .is-hidden {
     display: none !important;
 }
@@ -761,8 +998,14 @@ input[type="range"]:disabled {
 
 @media (max-width: 640px) {
     body {
-        padding: 14px 12px max(22px, env(safe-area-inset-bottom));
+        padding: 16px 0 max(26px, env(safe-area-inset-bottom));
         align-items: flex-start;
+    }
+
+    /* Keep initial dashboard centered with generous side gutters so thumb scrolling never grabs sliders */
+    .app-shell {
+        width: min(400px, calc(100% - 44px));
+        margin-inline: auto;
     }
 
     .brand-header {
@@ -770,11 +1013,11 @@ input[type="range"]:disabled {
     }
 
     .subtitle {
-        font-size: 0.86rem;
+        font-size: 0.84rem;
     }
 
     .card {
-        padding: 16px;
+        padding: 15px 14px;
         border-radius: 16px;
     }
 
@@ -786,6 +1029,23 @@ input[type="range"]:disabled {
     input[type="number"] {
         min-height: 42px;
         font-size: 16px;
+    }
+
+    .step-btn {
+        width: 34px;
+        height: 34px;
+        font-size: 1.05rem;
+    }
+
+    .difficulty-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .diff-btn {
+        flex-direction: row;
+        justify-content: space-between;
+        padding: 9px 10px;
+        font-size: 0.78rem;
     }
 
     .btn {

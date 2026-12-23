@@ -643,6 +643,97 @@ kbd {
     color: #94a3b8;
 }
 
+.pause-setting-box {
+    width: 100%;
+    background: rgba(30, 41, 59, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 14px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 2px;
+}
+
+.pause-setting-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.pause-setting-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #cbd5e1;
+}
+
+.pause-setting-value {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: #7dd3fc;
+}
+
+.pause-range-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pause-step-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    background: rgba(51, 65, 85, 0.75);
+    color: #f8fafc;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 130ms ease, background-color 130ms ease, transform 100ms ease;
+}
+
+.pause-step-btn:hover {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(71, 85, 105, 0.9);
+}
+
+.pause-step-btn:active {
+    transform: scale(0.92);
+}
+
+.pause-range-row input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.3);
+    outline: none;
+    cursor: pointer;
+}
+
+.pause-range-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #38bdf8;
+    border: 2px solid #f8fafc;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+}
+
 .final-score {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 2.1rem;
@@ -1032,16 +1123,30 @@ kbd {
 
     /* Compact modals on short landscape phones */
     .modal-box {
-        padding: 16px 18px;
+        padding: 14px 16px;
         gap: 6px;
     }
 
     .modal-icon {
-        font-size: 1.6rem;
+        font-size: 1.5rem;
     }
 
     .modal-box h2 {
-        font-size: 1.3rem;
+        font-size: 1.25rem;
+    }
+
+    .modal-sub {
+        font-size: 0.78rem;
+    }
+
+    .pause-setting-box {
+        padding: 8px 11px;
+        gap: 6px;
+    }
+
+    .pause-step-btn {
+        width: 28px;
+        height: 28px;
     }
 
     .final-score {

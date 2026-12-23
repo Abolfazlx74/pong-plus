@@ -7,7 +7,7 @@ Welcome to **Pong Plus**, a polished take on classic Pong featuring a live custo
 - **Live Preview Dashboard**: Watch your colors, arena surface, paddle style, Fire Shot meters, and **Invisible Ball** light zones update in real time before starting.
 - **Invisible Ball Mode**: The ball blends into the arena outside each paddle's customizable radial light zone (`Light Color`, `Light Zone`, and `Light Density`).
 - **Fire Shot Ability (`🔥`)**: Each player has a charge bar that fills over time. Once full, arm it to launch a blazing high-speed shot on your very next hit!
-- **2 Players or vs Bot**: Play locally against a friend or solo against an Easy / Medium / Hard bot.
+- **2 Players or vs Bot**: Play locally against a friend or solo against an Easy / Medium / Hard / Impossible predictive AI bot.
 - **Offline Procedural Audio**: Synthesized arcade sound effects via Web Audio API (toggle with `M` or the HUD button).
 
 ## Controls

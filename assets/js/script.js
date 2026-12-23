@@ -2,7 +2,7 @@
     "use strict";
 
     const S = window.PongShared;
-    const { ARENA, PONG_DEFAULTS, THEME_PRESETS } = S;
+    const { ARENA, PONG_DEFAULTS, THEME_PRESETS, BOT_PRESETS } = S;
 
     const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
     const MAX_TRAIL = 12;
@@ -14,10 +14,35 @@
     const ballColorField = document.getElementById("ball-color-field");
     const gameModeSelect = document.getElementById("game-mode");
     const playersModeSelect = document.getElementById("players-mode");
-    const botDifficultySelect = document.getElementById("bot-difficulty");
     const botDifficultyRow = document.getElementById("bot-difficulty-row");
+    const botDifficultyBadge = document.getElementById("bot-difficulty-badge");
+    const botDifficultyDesc = document.getElementById("bot-difficulty-desc");
+    const botDifficultySlider = document.getElementById("bot-difficulty-slider");
+    const diffButtons = document.querySelectorAll(".diff-btn");
+    const stepButtons = document.querySelectorAll(".step-btn");
+
+    const DIFFICULTY_META = {
+        easy: {
+            label: "Easy",
+            desc: "Relaxed pace, reactive movement, no Fire Shots."
+        },
+        medium: {
+            label: "Medium",
+            desc: "Fair match with moderate bounce reads & occasional Fire Shots."
+        },
+        hard: {
+            label: "Hard",
+            desc: "Smart bounce reads, sharp angles & Fire Shots — tough but fair."
+        },
+        impossible: {
+            label: "Impossible",
+            desc: "Max speed (1.0×), near-perfect bounce prediction & relentless Fire Shots."
+        }
+    };
     const gameSpeedInput = document.getElementById("game-speed");
     const gameSpeedValue = document.getElementById("game-speed-value");
+    const paddleSpeedInput = document.getElementById("paddle-speed");
+    const paddleSpeedValue = document.getElementById("paddle-speed-value");
     const pointsLimitInput = document.getElementById("points-limit");
     const abilityEnabledInput = document.getElementById("ability-enabled");
     const abilityCooldownInput = document.getElementById("ability-cooldown");
@@ -122,8 +147,9 @@
         ballColorInput.value = state.ballColor;
         gameModeSelect.value = state.gameMode;
         playersModeSelect.value = state.playersMode;
-        botDifficultySelect.value = state.botDifficulty;
+        if (botDifficultySlider) botDifficultySlider.value = String(state.botDifficultyPercent);
         gameSpeedInput.value = state.gameSpeed;
+        paddleSpeedInput.value = state.paddleSpeed;
         pointsLimitInput.value = state.pointsLimit;
         abilityEnabledInput.checked = state.abilityEnabled;
         abilityCooldownInput.value = state.abilityCooldown;
@@ -145,6 +171,7 @@
         hexLabels.lightColor.textContent = state.lightColor;
 
         gameSpeedValue.textContent = `${state.gameSpeed.toFixed(1)}×`;
+        paddleSpeedValue.textContent = `${state.paddleSpeed.toFixed(1)}×`;
         abilityCooldownValue.textContent = `${Math.round(state.abilityCooldown)}s`;
         lightZoneValue.textContent = `${state.lightZone.toFixed(1)}×`;
         lightTransparencyValue.textContent = `${Math.round(state.lightTransparency)}%`;
@@ -162,15 +189,40 @@
         modePill.textContent = isInvisible ? "Invisible Ball" : "Normal";
         modePill.classList.toggle("is-invisible", isInvisible);
 
+        const pct = S.clampInt(state.botDifficultyPercent, 20, 100, PONG_DEFAULTS.botDifficultyPercent);
+        state.botDifficultyPercent = pct;
+        state.botDifficulty = S.getDifficultyTier(pct);
+        const diffInfo = DIFFICULTY_META[state.botDifficulty] || DIFFICULTY_META.medium;
+
+        let exactPresetName = null;
+        Object.keys(BOT_PRESETS).forEach((key) => {
+            if (BOT_PRESETS[key] === pct) exactPresetName = key;
+        });
+
         botDifficultyRow.classList.toggle("is-hidden", !isBot);
+        botDifficultyRow.dataset.level = state.botDifficulty;
+        if (botDifficultySlider && Number(botDifficultySlider.value) !== pct) {
+            botDifficultySlider.value = String(pct);
+        }
+        if (botDifficultyBadge) {
+            const tag = exactPresetName ? DIFFICULTY_META[exactPresetName].label : "Custom";
+            botDifficultyBadge.textContent = `${tag} · ${pct}%`;
+        }
+        if (botDifficultyDesc) botDifficultyDesc.textContent = diffInfo.desc;
+        diffButtons.forEach((btn) => {
+            const active = Number(btn.dataset.percent) === pct;
+            btn.classList.toggle("is-active", active);
+            btn.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+
         abilityCooldownRow.classList.toggle("is-hidden", !state.abilityEnabled);
         previewAbilityStrip.classList.toggle("is-hidden", !state.abilityEnabled);
 
-        previewLabelRight.textContent = isBot ? `BOT (${state.botDifficulty.toUpperCase()})` : "RIGHT";
+        previewLabelRight.textContent = isBot ? `BOT (${pct}%)` : "RIGHT";
         previewKeyRight.textContent = isBot ? "AUTO" : "←";
         legendRightTitle.textContent = isBot ? "Bot Opponent" : "Right Player";
         legendRightKeys.innerHTML = isBot
-            ? `AI (${state.botDifficulty}) <span class="sep">·</span> Auto Fire`
+            ? `AI (${pct}%) <span class="sep">·</span> Auto Fire`
             : `<kbd>↑</kbd><kbd>↓</kbd> Move <span class="sep">·</span> <kbd>←</kbd> Fire`;
 
         previewStage.style.backgroundColor = state.bgColor;
@@ -413,13 +465,45 @@
         syncDerivedUI(false);
     });
 
-    botDifficultySelect.addEventListener("change", () => {
-        state.botDifficulty = botDifficultySelect.value;
-        syncDerivedUI(false);
+    if (botDifficultySlider) {
+        botDifficultySlider.addEventListener("input", () => {
+            state.botDifficultyPercent = S.clampInt(botDifficultySlider.value, 20, 100, PONG_DEFAULTS.botDifficultyPercent);
+            state.botDifficulty = S.getDifficultyTier(state.botDifficultyPercent);
+            syncDerivedUI(false);
+        });
+    }
+
+    diffButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const pct = S.clampInt(btn.dataset.percent, 20, 100, PONG_DEFAULTS.botDifficultyPercent);
+            state.botDifficultyPercent = pct;
+            state.botDifficulty = S.getDifficultyTier(pct);
+            if (botDifficultySlider) botDifficultySlider.value = String(pct);
+            syncDerivedUI(false);
+        });
+    });
+
+    stepButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const input = document.getElementById(btn.dataset.target);
+            if (!input || input.disabled) return;
+            const delta = parseFloat(btn.dataset.step);
+            const min = parseFloat(input.min);
+            const max = parseFloat(input.max);
+            const current = parseFloat(input.value);
+            const next = Math.min(max, Math.max(min, Math.round((current + delta) * 10) / 10));
+            input.value = String(next);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
     });
 
     gameSpeedInput.addEventListener("input", () => {
         state.gameSpeed = S.clampNumber(gameSpeedInput.value, 0.2, 3, PONG_DEFAULTS.gameSpeed);
+        syncDerivedUI(false);
+    });
+
+    paddleSpeedInput.addEventListener("input", () => {
+        state.paddleSpeed = S.clampNumber(paddleSpeedInput.value, 0.4, 2.5, PONG_DEFAULTS.paddleSpeed);
         syncDerivedUI(false);
     });
 

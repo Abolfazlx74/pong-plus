@@ -67,6 +67,10 @@
     const rotateMenuBtn = document.getElementById("rotate-menu-btn");
 
     const pauseOverlay = document.getElementById("pause-overlay");
+    const pausePaddleSpeedInput = document.getElementById("pause-paddle-speed");
+    const pausePaddleSpeedValue = document.getElementById("pause-paddle-speed-value");
+    const pausePaddleDecBtn = document.getElementById("pause-paddle-dec");
+    const pausePaddleIncBtn = document.getElementById("pause-paddle-inc");
     const resumeBtn = document.getElementById("resume-btn");
     const pauseRestartBtn = document.getElementById("pause-restart-btn");
     const pauseMenuBtn = document.getElementById("pause-menu-btn");
@@ -191,14 +195,30 @@
     const baseSpeedIncrement = 26 * settings.gameSpeed;
     const maxNormalSpeed = baseBallSpeed * 1.85;
     const maxFireSpeed = baseBallSpeed * 2.7;
-    const paddleMoveSpeed = 520 * (0.68 + settings.gameSpeed * 0.42);
+    const basePaddleSpeed = 520 * (0.68 + settings.gameSpeed * 0.42);
+    let playerPaddleSpeed = basePaddleSpeed * settings.paddleSpeed;
 
-    const botProfiles = {
-        easy: { maxSpeed: paddleMoveSpeed * 0.54, errorPx: 42, reactInterval: 0.24, fireChance: 0.0 },
-        medium: { maxSpeed: paddleMoveSpeed * 0.78, errorPx: 20, reactInterval: 0.14, fireChance: 0.45 },
-        hard: { maxSpeed: paddleMoveSpeed * 0.96, errorPx: 7, reactInterval: 0.07, fireChance: 0.8 }
-    };
-    const botProfile = botProfiles[settings.botDifficulty] || botProfiles.medium;
+    // Build continuous Bot AI profile directly from 20%..100% difficulty (85% = Hard, 100% = Impossible / 1.0× max)
+    function buildBotProfile(percent) {
+        const x = S.clampInt(percent, 20, 100, 70) / 100; // 0.20 .. 1.00
+        const t = Math.max(0, Math.min(1, (x - 0.5) / 0.5)); // 0 at 50% (Easy), 0.4 at 70%, 0.7 at 85% (Hard), 1 at 100% (Impossible)
+        const lowPenalty = x < 0.5 ? (0.5 - x) : 0;
+
+        return {
+            percent: Math.round(x * 100),
+            maxSpeed: basePaddleSpeed * x,
+            accel: Math.max(4.5, 6.0 + t * 8.5 - lowPenalty * 4),
+            predictBlend: Math.max(0, Math.min(0.92, ((x - 0.45) / 0.55) * 0.92)),
+            errorPx: Math.round(4 + Math.pow(1 - t, 1.35) * 38 + lowPenalty * 32),
+            reactInterval: Math.max(0.038, 0.22 - t * 0.18 + lowPenalty * 0.12),
+            hitReactDelay: Math.max(0.06, 0.24 - t * 0.18 + lowPenalty * 0.12),
+            aimAggression: t * 0.76,
+            fireChance: x <= 0.52 ? 0 : Math.min(0.9, ((x - 0.52) / 0.48) * 0.9),
+            idleReturn: Math.max(0.2, 0.3 + t * 0.6 - lowPenalty * 0.25)
+        };
+    }
+
+    const botProfile = buildBotProfile(settings.botDifficultyPercent);
 
     // Input state
     const pressedKeys = new Set();
@@ -425,13 +445,13 @@
         body.classList.toggle("is-2p-mode", !isBotMode);
 
         leftLabelEl.textContent = "LEFT";
-        rightLabelEl.textContent = isBotMode ? `BOT (${settings.botDifficulty.toUpperCase()})` : "RIGHT";
+        rightLabelEl.textContent = isBotMode ? `BOT (${botProfile.percent}%)` : "RIGHT";
         abilitiesBar.classList.toggle("is-disabled", !settings.abilityEnabled);
 
         if (isBotMode) {
             rightAbilityKey.textContent = "AUTO";
             rightAbilityFrame.title = "Bot controls Fire Shot automatically";
-            rightHintEl.innerHTML = `Bot: AI (${settings.botDifficulty})`;
+            rightHintEl.innerHTML = `Bot: AI (${botProfile.percent}%)`;
         }
 
         // Initialize SVG progress ring dasharray once
@@ -445,7 +465,21 @@
         }
 
         updateMuteIcon();
+        syncPaddleSpeedUI();
         refreshCanvasMetrics();
+    }
+
+    function syncPaddleSpeedUI() {
+        playerPaddleSpeed = basePaddleSpeed * settings.paddleSpeed;
+        if (pausePaddleSpeedInput) pausePaddleSpeedInput.value = String(settings.paddleSpeed);
+        if (pausePaddleSpeedValue) pausePaddleSpeedValue.textContent = `${settings.paddleSpeed.toFixed(1)}×`;
+    }
+
+    function setPaddleSpeed(nextVal) {
+        const clamped = S.clampNumber(Math.round(nextVal * 10) / 10, 0.4, 2.5, 1);
+        settings.paddleSpeed = clamped;
+        S.writeSetting("paddleSpeed", clamped);
+        syncPaddleSpeedUI();
     }
 
     function getFullscreenElement() {
@@ -710,6 +744,11 @@
     function togglePause() {
         if (isGameOver) return;
         isPaused = !isPaused;
+        if (isPaused) {
+            activePointers.clear();
+            syncTouchFlags();
+            syncPaddleSpeedUI();
+        }
         pauseOverlay.classList.toggle("is-open", isPaused);
         pauseBtn.setAttribute("aria-label", isPaused ? "Resume game" : "Pause game");
         if (pauseIcon) pauseIcon.hidden = isPaused;
@@ -787,21 +826,11 @@
         return target;
     }
 
-    function steerToward(paddle, targetY) {
-        const diff = targetY - paddle.y;
-        if (Math.abs(diff) <= 2) {
-            paddle.vy = 0;
-        } else {
-            const maxTouchSpeed = paddleMoveSpeed * 1.75;
-            paddle.vy = Math.sign(diff) * Math.min(maxTouchSpeed, Math.abs(diff) * 16);
-        }
-    }
-
     function clampPaddleY(y) {
         return Math.max(0, Math.min(ARENA.height - ARENA.paddleHeight, y));
     }
 
-    // Uses cached canvasRect -> ZERO layout thrashing during 120Hz touchmove!
+    // Uses cached canvasRect -> exact 1:1 mapping from screen Y to arena Y with ZERO layout thrash!
     function mapClientYToPaddleY(clientY) {
         if (!canvasRect.height) return leftPaddle.y;
         const ratio = (clientY - canvasRect.top) / canvasRect.height;
@@ -812,16 +841,33 @@
         if (leftTouchActive) {
             const pointerTarget = findPointerTarget("left");
             if (pointerTarget !== null) {
-                steerToward(leftPaddle, pointerTarget);
+                leftPaddle.y = pointerTarget;
+                leftPaddle.vy = 0;
                 return;
             }
         }
 
         const up = pressedKeys.has("KeyW");
         const down = pressedKeys.has("KeyS");
-        if (up && !down) leftPaddle.vy = -paddleMoveSpeed;
-        else if (down && !up) leftPaddle.vy = paddleMoveSpeed;
+        if (up && !down) leftPaddle.vy = -playerPaddleSpeed;
+        else if (down && !up) leftPaddle.vy = playerPaddleSpeed;
         else leftPaddle.vy = 0;
+    }
+
+    // Exact O(1) analytical multi-bounce trajectory predictor for right paddle X plane
+    function predictBallInterceptY(targetX) {
+        if (ball.dx <= 0) return ARENA.height * 0.5;
+        const timeToReach = (targetX - ball.x) / ball.dx;
+        if (timeToReach <= 0) return ball.y;
+
+        const minY = ball.radius;
+        const maxY = ARENA.height - ball.radius;
+        const span = maxY - minY;
+        const period = span * 2;
+        let raw = (ball.y - minY) + ball.dy * timeToReach;
+        raw = ((raw % period) + period) % period;
+        const reflected = raw <= span ? raw : (period - raw);
+        return minY + reflected;
     }
 
     function updateRightPaddleInput(dt) {
@@ -829,15 +875,16 @@
             if (rightTouchActive) {
                 const pointerTarget = findPointerTarget("right");
                 if (pointerTarget !== null) {
-                    steerToward(rightPaddle, pointerTarget);
+                    rightPaddle.y = pointerTarget;
+                    rightPaddle.vy = 0;
                     return;
                 }
             }
 
             const up = pressedKeys.has("ArrowUp");
             const down = pressedKeys.has("ArrowDown");
-            if (up && !down) rightPaddle.vy = -paddleMoveSpeed;
-            else if (down && !up) rightPaddle.vy = paddleMoveSpeed;
+            if (up && !down) rightPaddle.vy = -playerPaddleSpeed;
+            else if (down && !up) rightPaddle.vy = playerPaddleSpeed;
             else rightPaddle.vy = 0;
             return;
         }
@@ -845,30 +892,51 @@
         botDecisionTimer -= dt;
         if (botDecisionTimer <= 0) {
             botDecisionTimer = botProfile.reactInterval;
-            if (ball.dx > 0 && serveTimer <= 0) {
-                const offset = (Math.random() * 2 - 1) * botProfile.errorPx;
-                botTargetY = ball.y - ARENA.paddleHeight / 2 + offset;
-            } else {
-                botTargetY = ARENA.height / 2 - ARENA.paddleHeight / 2;
-            }
 
-            if (
-                settings.abilityEnabled &&
-                rightPaddle.abilityCharge >= 1 &&
-                !rightPaddle.abilityArmed &&
-                ball.dx > 0 &&
-                ball.x > ARENA.width * 0.42 &&
-                Math.random() < botProfile.fireChance
-            ) {
-                tryArmFireAbility(rightPaddle);
+            if (ball.dx > 0 && serveTimer <= 0) {
+                const interceptX = rightPaddle.x - ball.radius;
+                const predictedY = predictBallInterceptY(interceptX);
+                const blendedY = ball.y + (predictedY - ball.y) * botProfile.predictBlend;
+
+                // Offensive corner aiming: strike with upper/lower paddle edge to send steep shots away from player!
+                let aimOffset = 0;
+                if (botProfile.aimAggression > 0) {
+                    const playerCenterY = leftPaddle.y + ARENA.paddleHeight * 0.5;
+                    const aimDown = playerCenterY < ARENA.height * 0.5 ? 1 : -1;
+                    // Positive aimDown wants ball.y > paddleCenter -> shift paddle UP (negative) so bottom edge hits ball
+                    const edgeStrength = ARENA.paddleHeight * 0.42 * botProfile.aimAggression;
+                    const jitter = (1 - botProfile.aimAggression) * (Math.random() - 0.5) * 14;
+                    aimOffset = -aimDown * edgeStrength + jitter;
+                }
+
+                const error = botProfile.errorPx > 0 ? (Math.random() * 2 - 1) * botProfile.errorPx : 0;
+                botTargetY = clampPaddleY(blendedY - ARENA.paddleHeight * 0.5 + aimOffset + error);
+
+                // Tactical Fire Shot arming (Impossible arms immediately; Hard arms eagerly on approach)
+                if (
+                    settings.abilityEnabled &&
+                    rightPaddle.abilityCharge >= 1 &&
+                    !rightPaddle.abilityArmed &&
+                    ball.x > ARENA.width * (botProfile.fireChance >= 1 ? 0.18 : 0.4) &&
+                    Math.random() < botProfile.fireChance
+                ) {
+                    tryArmFireAbility(rightPaddle);
+                }
+            } else {
+                // Defensive anticipation while ball moves toward player
+                const centerY = ARENA.height * 0.5 - ARENA.paddleHeight * 0.5;
+                const playerBias = (leftPaddle.y - centerY) * 0.22 * botProfile.aimAggression;
+                const restTarget = clampPaddleY(centerY - playerBias);
+                botTargetY = rightPaddle.y + (restTarget - rightPaddle.y) * botProfile.idleReturn;
             }
         }
 
         const diff = botTargetY - rightPaddle.y;
-        if (Math.abs(diff) <= 6) {
+        const deadZone = botProfile.errorPx <= 5 ? 2.5 : 5;
+        if (Math.abs(diff) <= deadZone) {
             rightPaddle.vy = 0;
         } else {
-            rightPaddle.vy = Math.sign(diff) * Math.min(botProfile.maxSpeed, Math.abs(diff) * 7.5);
+            rightPaddle.vy = Math.sign(diff) * Math.min(botProfile.maxSpeed, Math.abs(diff) * botProfile.accel);
         }
     }
 
@@ -920,6 +988,10 @@
 
         ball.dx = Math.cos(angle) * outgoingSpeed * outgoingSignX;
         ball.dy = Math.sin(angle) * outgoingSpeed;
+        // Apply realistic tier-based reflex delay when the player strikes the ball toward the bot
+        if (isBotMode && outgoingSignX === 1) {
+            botDecisionTimer = botProfile.hitReactDelay;
+        }
         updateAbilitiesUI(false);
     }
 
@@ -1373,10 +1445,17 @@
             e.currentTarget.setPointerCapture(e.pointerId);
         } catch (_) {}
 
-        activePointers.set(e.pointerId, {
-            side: isLeftHalf ? "left" : "right",
-            targetY: mapClientYToPaddleY(e.clientY)
-        });
+        const side = isLeftHalf ? "left" : "right";
+        const targetY = mapClientYToPaddleY(e.clientY);
+        activePointers.set(e.pointerId, { side, targetY });
+        // Immediate 1:1 tracking with finger/cursor (zero lag, zero sensitivity reduction)
+        if (side === "left") {
+            leftPaddle.y = targetY;
+            leftPaddle.vy = 0;
+        } else if (!isBotMode) {
+            rightPaddle.y = targetY;
+            rightPaddle.vy = 0;
+        }
         syncTouchFlags();
     }
 
@@ -1384,7 +1463,17 @@
         const entry = activePointers.get(e.pointerId);
         if (!entry) return;
         e.preventDefault();
-        entry.targetY = mapClientYToPaddleY(e.clientY);
+        const targetY = mapClientYToPaddleY(e.clientY);
+        entry.targetY = targetY;
+        if (!isPaused && !isGameOver && !isRotateBlocked) {
+            if (entry.side === "left") {
+                leftPaddle.y = targetY;
+                leftPaddle.vy = 0;
+            } else if (!isBotMode) {
+                rightPaddle.y = targetY;
+                rightPaddle.vy = 0;
+            }
+        }
     }
 
     function handlePlayPointerUp(e) {
@@ -1451,6 +1540,24 @@
         updateMuteIcon();
     });
 
+    if (pausePaddleSpeedInput) {
+        pausePaddleSpeedInput.addEventListener("input", () => {
+            setPaddleSpeed(parseFloat(pausePaddleSpeedInput.value));
+        });
+    }
+
+    if (pausePaddleDecBtn) {
+        pausePaddleDecBtn.addEventListener("click", () => {
+            setPaddleSpeed(settings.paddleSpeed - 0.1);
+        });
+    }
+
+    if (pausePaddleIncBtn) {
+        pausePaddleIncBtn.addEventListener("click", () => {
+            setPaddleSpeed(settings.paddleSpeed + 0.1);
+        });
+    }
+
     settingsBtn.addEventListener("click", backToMenu);
     if (rotateMenuBtn) rotateMenuBtn.addEventListener("click", backToMenu);
     resumeBtn.addEventListener("click", togglePause);
@@ -1463,5 +1570,6 @@
     initThemeAndHUD();
     updateFullscreenUI();
     restartGame();
+    requestAnimationFrame(refreshCanvasMetrics);
     ensureLoopRunning();
 })();

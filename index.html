@@ -137,15 +137,35 @@
                         </label>
                     </div>
 
-                    <div class="field-grid-2" id="bot-difficulty-row">
-                        <label class="control-field full-span" for="bot-difficulty">
-                            <span class="field-label">Bot Difficulty</span>
-                            <select id="bot-difficulty">
-                                <option value="easy">Easy</option>
-                                <option value="medium" selected>Medium</option>
-                                <option value="hard">Hard</option>
-                            </select>
-                        </label>
+                    <div class="difficulty-card" id="bot-difficulty-row">
+                        <div class="difficulty-header">
+                            <label class="field-label" for="bot-difficulty-slider">Bot Difficulty</label>
+                            <span class="difficulty-badge" id="bot-difficulty-badge">Medium · 70%</span>
+                        </div>
+                        <div class="range-control diff-slider-wrap">
+                            <button type="button" class="step-btn" data-target="bot-difficulty-slider" data-step="-5" aria-label="Decrease bot difficulty">−</button>
+                            <input type="range" id="bot-difficulty-slider" class="diff-range" min="20" max="100" step="1" value="70">
+                            <button type="button" class="step-btn" data-target="bot-difficulty-slider" data-step="5" aria-label="Increase bot difficulty">+</button>
+                        </div>
+                        <div class="difficulty-grid" id="bot-difficulty-grid" role="group" aria-label="Bot Difficulty Presets">
+                            <button type="button" class="diff-btn" data-difficulty="easy" data-percent="50">
+                                <span class="diff-btn-top"><span class="diff-dot"></span><span class="diff-name">Easy</span></span>
+                                <span class="diff-pct">50%</span>
+                            </button>
+                            <button type="button" class="diff-btn" data-difficulty="medium" data-percent="70">
+                                <span class="diff-btn-top"><span class="diff-dot"></span><span class="diff-name">Medium</span></span>
+                                <span class="diff-pct">70%</span>
+                            </button>
+                            <button type="button" class="diff-btn" data-difficulty="hard" data-percent="85">
+                                <span class="diff-btn-top"><span class="diff-dot"></span><span class="diff-name">Hard</span></span>
+                                <span class="diff-pct">85%</span>
+                            </button>
+                            <button type="button" class="diff-btn" data-difficulty="impossible" data-percent="100">
+                                <span class="diff-btn-top"><span class="diff-dot"></span><span class="diff-name">Impossible</span></span>
+                                <span class="diff-pct">100%</span>
+                            </button>
+                        </div>
+                        <p class="difficulty-desc" id="bot-difficulty-desc">Fair match with moderate bounce reads &amp; occasional Fire Shots.</p>
                     </div>
 
                     <div class="field-grid-2">
@@ -154,13 +174,29 @@
                                 <label class="field-label" for="game-speed">Game Speed</label>
                                 <span class="value-badge" id="game-speed-value">1.0×</span>
                             </div>
-                            <input type="range" id="game-speed" min="0.4" max="2.5" step="0.1" value="1">
+                            <div class="range-control">
+                                <button type="button" class="step-btn" data-target="game-speed" data-step="-0.1" aria-label="Decrease game speed">−</button>
+                                <input type="range" id="game-speed" min="0.4" max="2.5" step="0.1" value="1">
+                                <button type="button" class="step-btn" data-target="game-speed" data-step="0.1" aria-label="Increase game speed">+</button>
+                            </div>
                         </div>
 
                         <label class="control-field" for="points-limit">
                             <span class="field-label">Points to Win</span>
                             <input type="number" id="points-limit" min="1" max="99" step="1" value="10">
                         </label>
+                    </div>
+
+                    <div class="paddle-speed-box">
+                        <div class="label-row">
+                            <label class="field-label" for="paddle-speed">Paddle Speed</label>
+                            <span class="value-badge" id="paddle-speed-value">1.0×</span>
+                        </div>
+                        <div class="range-control">
+                            <button type="button" class="step-btn" data-target="paddle-speed" data-step="-0.1" aria-label="Decrease paddle speed">−</button>
+                            <input type="range" id="paddle-speed" min="0.4" max="2.5" step="0.1" value="1">
+                            <button type="button" class="step-btn" data-target="paddle-speed" data-step="0.1" aria-label="Increase paddle speed">+</button>
+                        </div>
                     </div>
 
                     <div class="toggle-grid">
@@ -188,7 +224,11 @@
                             <label class="field-label" for="ability-cooldown">Fire Charge Time</label>
                             <span class="value-badge" id="ability-cooldown-value">8s</span>
                         </div>
-                        <input type="range" id="ability-cooldown" min="3" max="20" step="1" value="8">
+                        <div class="range-control">
+                            <button type="button" class="step-btn" data-target="ability-cooldown" data-step="-1" aria-label="Decrease charge time">−</button>
+                            <input type="range" id="ability-cooldown" min="3" max="20" step="1" value="8">
+                            <button type="button" class="step-btn" data-target="ability-cooldown" data-step="1" aria-label="Increase charge time">+</button>
+                        </div>
                     </div>
                 </div>
 

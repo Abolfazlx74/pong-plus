@@ -17,6 +17,7 @@
         paddleColor: "#f8fafc",
         ballColor: "#38bdf8",
         gameSpeed: 1,
+        paddleSpeed: 1,
         pointsLimit: 10,
         gameMode: "normal",
         lightColor: "#22c55e",
@@ -24,6 +25,7 @@
         lightTransparency: 100,
         playersMode: "2p",
         botDifficulty: "medium",
+        botDifficultyPercent: 70,
         abilityEnabled: true,
         abilityCooldown: 8,
         soundEnabled: true
@@ -63,6 +65,21 @@
             lightColor: "#f59e0b"
         }
     };
+
+    const BOT_DIFFICULTIES = ["easy", "medium", "hard", "impossible"];
+    const BOT_PRESETS = {
+        easy: 50,
+        medium: 70,
+        hard: 85,
+        impossible: 100
+    };
+
+    function getDifficultyTier(percent) {
+        if (percent <= 57) return "easy";
+        if (percent <= 77) return "medium";
+        if (percent <= 94) return "hard";
+        return "impossible";
+    }
 
     const HEX_REGEX = /^#[0-9a-fA-F]{6}$/;
     const SHORT_HEX_REGEX = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/;
@@ -120,6 +137,9 @@
         const rawMode = readRaw("gameMode");
         const rawPlayers = readRaw("playersMode");
         const rawBot = readRaw("botDifficulty");
+        const rawBotPct = readRaw("botDifficultyPercent");
+        const fallbackPct = BOT_DIFFICULTIES.includes(rawBot) ? BOT_PRESETS[rawBot] : PONG_DEFAULTS.botDifficultyPercent;
+        const botDifficultyPercent = clampInt(rawBotPct, 20, 100, fallbackPct);
 
         return {
             bgColor: normalizeHex(readRaw("bgColor"), PONG_DEFAULTS.bgColor),
@@ -127,13 +147,15 @@
             paddleColor: normalizeHex(readRaw("paddleColor"), PONG_DEFAULTS.paddleColor),
             ballColor: normalizeHex(readRaw("ballColor"), PONG_DEFAULTS.ballColor),
             gameSpeed: clampNumber(readRaw("gameSpeed"), 0.2, 3, PONG_DEFAULTS.gameSpeed),
+            paddleSpeed: clampNumber(readRaw("paddleSpeed"), 0.4, 2.5, PONG_DEFAULTS.paddleSpeed),
             pointsLimit: clampInt(readRaw("pointsLimit"), 1, 99, PONG_DEFAULTS.pointsLimit),
             gameMode: rawMode === "invisibleBall" ? "invisibleBall" : "normal",
             lightColor: normalizeHex(readRaw("lightColor"), PONG_DEFAULTS.lightColor),
             lightZone: clampNumber(readRaw("lightZone"), 0.3, 2.5, PONG_DEFAULTS.lightZone),
             lightTransparency: clampInt(readRaw("lightTransparency"), 100, 300, PONG_DEFAULTS.lightTransparency),
             playersMode: rawPlayers === "bot" ? "bot" : "2p",
-            botDifficulty: ["easy", "medium", "hard"].includes(rawBot) ? rawBot : PONG_DEFAULTS.botDifficulty,
+            botDifficultyPercent,
+            botDifficulty: getDifficultyTier(botDifficultyPercent),
             abilityEnabled: parseBool(readRaw("abilityEnabled"), PONG_DEFAULTS.abilityEnabled),
             abilityCooldown: clampNumber(readRaw("abilityCooldown"), 3, 20, PONG_DEFAULTS.abilityCooldown),
             soundEnabled: parseBool(readRaw("soundEnabled"), PONG_DEFAULTS.soundEnabled)
@@ -141,19 +163,25 @@
     }
 
     function saveSettings(settings) {
+        const fallbackPct = BOT_DIFFICULTIES.includes(settings.botDifficulty)
+            ? BOT_PRESETS[settings.botDifficulty]
+            : PONG_DEFAULTS.botDifficultyPercent;
+        const botDifficultyPercent = clampInt(settings.botDifficultyPercent, 20, 100, fallbackPct);
         const clean = {
             bgColor: normalizeHex(settings.bgColor, PONG_DEFAULTS.bgColor),
             gameColor: normalizeHex(settings.gameColor, PONG_DEFAULTS.gameColor),
             paddleColor: normalizeHex(settings.paddleColor, PONG_DEFAULTS.paddleColor),
             ballColor: normalizeHex(settings.ballColor, PONG_DEFAULTS.ballColor),
             gameSpeed: clampNumber(settings.gameSpeed, 0.2, 3, PONG_DEFAULTS.gameSpeed),
+            paddleSpeed: clampNumber(settings.paddleSpeed, 0.4, 2.5, PONG_DEFAULTS.paddleSpeed),
             pointsLimit: clampInt(settings.pointsLimit, 1, 99, PONG_DEFAULTS.pointsLimit),
             gameMode: settings.gameMode === "invisibleBall" ? "invisibleBall" : "normal",
             lightColor: normalizeHex(settings.lightColor, PONG_DEFAULTS.lightColor),
             lightZone: clampNumber(settings.lightZone, 0.3, 2.5, PONG_DEFAULTS.lightZone),
             lightTransparency: clampInt(settings.lightTransparency, 100, 300, PONG_DEFAULTS.lightTransparency),
             playersMode: settings.playersMode === "bot" ? "bot" : "2p",
-            botDifficulty: ["easy", "medium", "hard"].includes(settings.botDifficulty) ? settings.botDifficulty : PONG_DEFAULTS.botDifficulty,
+            botDifficultyPercent,
+            botDifficulty: getDifficultyTier(botDifficultyPercent),
             abilityEnabled: Boolean(settings.abilityEnabled),
             abilityCooldown: clampNumber(settings.abilityCooldown, 3, 20, PONG_DEFAULTS.abilityCooldown),
             soundEnabled: Boolean(settings.soundEnabled)
@@ -464,6 +492,9 @@
         ARENA,
         PONG_DEFAULTS,
         THEME_PRESETS,
+        BOT_DIFFICULTIES,
+        BOT_PRESETS,
+        getDifficultyTier,
         normalizeHex,
         clampNumber,
         clampInt,

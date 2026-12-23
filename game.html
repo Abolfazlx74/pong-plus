@@ -184,6 +184,17 @@
             <div class="modal-icon">⏸</div>
             <h2 id="pause-title">Game Paused</h2>
             <p class="modal-sub">Take a breather — ready when you are.</p>
+            <div class="pause-setting-box">
+                <div class="pause-setting-header">
+                    <label class="pause-setting-label" for="pause-paddle-speed">Paddle Speed</label>
+                    <span class="pause-setting-value" id="pause-paddle-speed-value">1.0×</span>
+                </div>
+                <div class="pause-range-row">
+                    <button type="button" class="pause-step-btn" id="pause-paddle-dec" aria-label="Decrease paddle speed">−</button>
+                    <input type="range" id="pause-paddle-speed" min="0.4" max="2.5" step="0.1" value="1">
+                    <button type="button" class="pause-step-btn" id="pause-paddle-inc" aria-label="Increase paddle speed">+</button>
+                </div>
+            </div>
             <div class="modal-actions">
                 <button type="button" class="modal-btn primary" id="resume-btn">▶ Resume</button>
                 <button type="button" class="modal-btn" id="pause-restart-btn">⟳ Restart</button>
